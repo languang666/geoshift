@@ -91,7 +91,6 @@ class MainActivity : ComponentActivity() {
         // The service clock was slow in the background; bring the position up to date now.
         app.geoshift.service.SimulationService.ensure(this)
         if (vm.engine.store.runtime.value.enabled) app.geoshift.service.SimulationService.nudge()
-        vm.refresh()
     }
 
     override fun onPause() {

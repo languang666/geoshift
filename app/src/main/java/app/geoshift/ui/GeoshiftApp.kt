@@ -64,7 +64,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -73,7 +72,6 @@ import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -155,7 +153,14 @@ fun GeoshiftApp(
             }
         }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            if (s == null) Splash() else Root(s, vm, onOpen, onExport, onImport, onImportGpx, onExportGpx)
+            // Keep the first draw small even if cached state is available immediately.
+            // Never return to the launch screen when a dialog takes focus.
+            var firstDraw by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+                firstDraw = true
+            }
+            if (!firstDraw || s == null) Splash() else Root(s, vm, onOpen, onExport, onImport, onImportGpx, onExportGpx)
         }
         val frameworkHelp by vm.frameworkHelp.collectAsStateWithLifecycle()
         if (frameworkHelp) {
@@ -179,11 +184,7 @@ fun GeoshiftApp(
 @Composable
 private fun Splash() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            GeoshiftLogo(Modifier.size(72.dp))
-            Spacer(Modifier.size(20.dp))
-            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-        }
+        GeoshiftLogo(Modifier.size(72.dp))
     }
 }
 

@@ -171,7 +171,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun showFrameworkHelp() { _frameworkHelp.value = true }
     fun hideFrameworkHelp() { _frameworkHelp.value = false }
 
-    private val _foreground = MutableStateFlow(true)
+    private val _foreground = MutableStateFlow(false)
     var foreground: Boolean
         get() = _foreground.value
         set(value) { _foreground.value = value }
@@ -184,7 +184,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 var tick = 0
                 while (isActive) {
                     val s = store.settings.value
-                    runCatching { engine.capabilities(includePing = s.xposed && tick % 2 == 0) }
+                    // The first foreground check also covers the former onResume refresh.
+                    runCatching { engine.capabilities(includePing = tick == 0 || (s.xposed && tick % 2 == 0)) }
                     tick++
                     delay(if (s.lowPerformanceMode) 6000L else 3000L)
                 }
