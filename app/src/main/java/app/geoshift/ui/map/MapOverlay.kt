@@ -5,8 +5,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -56,29 +54,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.geoshift.ui.components.glass
 import app.geoshift.ui.theme.palette
-
-/** Small dismissible hint for when the map stays blank (blocked tile server, network, region). */
-@Composable
-internal fun MapTip(onSwitch: () -> Unit, onKey: () -> Unit, onClose: () -> Unit) {
-    val link = MaterialTheme.typography.labelMedium
-    Box(Modifier.padding(top = 8.dp).glass(CircleShape)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("地图不显示？", style = link, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                "换个图层", style = link, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clip(MaterialTheme.shapes.extraSmall).clickable(onClick = onSwitch).padding(horizontal = 4.dp, vertical = 6.dp),
-            )
-            Text("·", style = link, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                "填写高德 Key", style = link, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clip(MaterialTheme.shapes.extraSmall).clickable(onClick = onKey).padding(horizontal = 4.dp, vertical = 6.dp),
-            )
-            IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Rounded.Close, "关闭提示，不再显示", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
 
 @Composable
 internal fun SearchBar(

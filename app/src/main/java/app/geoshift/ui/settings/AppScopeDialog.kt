@@ -191,16 +191,16 @@ fun AppScopeDialog(scope: String, chosen: List<String>, onDismiss: () -> Unit, o
                         ) {
                             CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
                             Text(
-                                if (showSystem && baseList != null) "正在读取全部系统应用…" else "正在读取应用列表…",
+                                if (showSystem && baseList != null) "正在读取全部应用…" else "正在读取应用列表…",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     } else {
                         val chosenSet = remember(chosen) { chosen.toHashSet() }
-                        val activeList = remember(baseList, extraList, showSystem, chosenSet) {
+                        val activeList = remember(baseList, extraList, showSystem || onlySelected, chosenSet) {
                             val extra = extraList
-                            if (!showSystem || extra == null) baseList
+                            if ((!showSystem && !onlySelected) || extra == null) baseList
                             else (baseList + extra)
                                 .distinctBy { it.pkg }
                                 .sortedWith(compareBy({ it.pkg !in chosenSet }, { it.labelLower }))
@@ -228,7 +228,7 @@ fun AppScopeDialog(scope: String, chosen: List<String>, onDismiss: () -> Unit, o
                                 selected = showSystem,
                                 onClick = { showSystem = !showSystem },
                                 shape = CircleShape,
-                                label = { Text("含后台应用") },
+                                label = { Text("更多应用") },
                             )
                             TextButton(onClick = {
                                 picked.value = pickedSet + filtered.map { it.pkg }

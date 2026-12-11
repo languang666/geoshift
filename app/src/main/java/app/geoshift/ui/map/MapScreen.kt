@@ -334,7 +334,6 @@ fun MapScreen(
         }
     }
 
-    val tipDismissed = s.settings.mapTipDismissed
     val currentRoute = s.currentRoute
     val road = profile.road && roadPath != null
     val editRoute = if (road) roadPath!! else waypoints
@@ -431,7 +430,17 @@ fun MapScreen(
     val shownEnvs = if (s.settings.showEnvironmentMarkers) s.environments else emptyList()
 
     Box(Modifier.fillMaxSize()) {
-        if (officialAmap) AmapMap(
+        // Let the controls draw before allocating a native GL view. Keep it across tab changes.
+        var mountMap by remember { mutableStateOf(false) }
+        LaunchedEffect(visible) {
+            if (visible && !mountMap) {
+                repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+                mountMap = true
+            }
+        }
+        if (!mountMap) {
+            Text("正在加载地图…", modifier = Modifier.align(Alignment.Center))
+        } else if (officialAmap) AmapMap(
             modifier = Modifier.fillMaxSize(), sdk = sdk, keyRevision = sdkKey to sdkKeyRevision,
             virtual = shownVirtual, simulating = r.enabled, real = realPosition,
             selected = if (editing) null else selected, route = if (editing) editRoute else currentRoute,
@@ -504,13 +513,6 @@ fun MapScreen(
                         }
                     }
                 }
-            }
-            AnimatedVisibility(!tipDismissed && !editing && results.isEmpty()) {
-                MapTip(
-                    onSwitch = { mapMenu = true },
-                    onKey = onOpenAmapKey,
-                    onClose = { vm.run { store.updateSettings { it.copy(mapTipDismissed = true) } } },
-                )
             }
             AnimatedVisibility(results.isNotEmpty()) {
                 Box(Modifier.padding(top = 8.dp).fillMaxWidth().glass(MaterialTheme.shapes.large)) {
@@ -606,6 +608,13 @@ fun MapScreen(
                                     },
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text(if (sdkKey.isEmpty()) "填写高德 Key" else "管理高德 Key") },
+                                onClick = {
+                                    mapMenu = false
+                                    onOpenAmapKey()
+                                },
+                            )
                         }
                     }
                 }
