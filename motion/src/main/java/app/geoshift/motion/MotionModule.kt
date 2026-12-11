@@ -85,8 +85,15 @@ class MotionModule : XposedModule() {
             val sensorQueue = Class.forName("android.hardware.SystemSensorManager\$SensorEventQueue", false, loader)
 
             dispatchMethod = sensorQueue.declaredMethods.firstOrNull {
-                it.name == "dispatchSensorEvent" && it.parameterTypes.size == 4
+                it.name == "dispatchSensorEvent" && it.parameterTypes.contentEquals(
+                    arrayOf(Int::class.java, FloatArray::class.java, Int::class.java, Long::class.java)
+                )
             }?.apply { isAccessible = true }
+
+            if (dispatchMethod == null) {
+                log(Log.WARN, TAG, "No compatible dispatchSensorEvent in $processName")
+                return
+            }
 
             // Capture each event queue's Looper so synthetic events are dispatched on the exact
             // thread the target app registered its SensorEventListener on.
@@ -373,6 +380,7 @@ class MotionModule : XposedModule() {
         }
     }
 
+    @Synchronized
     private fun ensureTicker() {
         if (tickerRunning) return
         tickerRunning = true
@@ -406,6 +414,14 @@ class MotionModule : XposedModule() {
         }
     }
 
+    private val dispatchFailureLogged = java.util.concurrent.atomic.AtomicBoolean()
+
+    private fun reportDispatchFailure(error: Throwable) {
+        if (dispatchFailureLogged.compareAndSet(false, true)) {
+            log(Log.WARN, TAG, "Step dispatch failed in $processName", error)
+        }
+    }
+
     private fun emitSteps(newSteps: Int) {
         val dm = dispatchMethod ?: return
         val snapshot = synchronized(queues) {
@@ -418,18 +434,17 @@ class MotionModule : XposedModule() {
         for ((queue, handles) in snapshot) {
             val targetHandler = queueHandlers[queue] ?: mainHandler
             targetHandler.post {
-                val activeHandles = synchronized(queues) { queues[queue]?.handles } ?: return@post
                 dispatchingSelf.set(true)
                 try {
                     for ((handle, type) in handles) {
-                        if (!activeHandles.containsKey(handle)) continue
+                        if (synchronized(queues) { queues[queue]?.handles?.get(handle) } != type) continue
                         when (type) {
                             Sensor.TYPE_STEP_DETECTOR -> repeat(newSteps) {
-                                runCatching { dm.invoke(queue, handle, floatArrayOf(1.0f), SensorManager.SENSOR_STATUS_ACCURACY_HIGH, ts) }
+                                runCatching { dm.invoke(queue, handle, floatArrayOf(1.0f), SensorManager.SENSOR_STATUS_ACCURACY_HIGH, ts) }.onFailure(::reportDispatchFailure)
                             }
                             Sensor.TYPE_STEP_COUNTER -> {
                                 val total = counterTracker.onSynthetic(synthSteps)
-                                runCatching { dm.invoke(queue, handle, floatArrayOf(total), SensorManager.SENSOR_STATUS_ACCURACY_HIGH, ts) }
+                                runCatching { dm.invoke(queue, handle, floatArrayOf(total), SensorManager.SENSOR_STATUS_ACCURACY_HIGH, ts) }.onFailure(::reportDispatchFailure)
                             }
                         }
                     }

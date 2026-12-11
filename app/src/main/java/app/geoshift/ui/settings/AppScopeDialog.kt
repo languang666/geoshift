@@ -31,7 +31,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
+import app.geoshift.ui.components.Segmented
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -108,7 +111,8 @@ fun AppScopeDialog(scope: String, chosen: List<String>, onDismiss: () -> Unit, o
     var apps by remember { mutableStateOf<List<AppEntry>?>(null) }
     var systemApps by remember { mutableStateOf<List<AppEntry>?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(mode) {
+        if (mode == "all" || apps != null) return@LaunchedEffect
         apps = withContext(Dispatchers.IO) {
             val chosenSet = chosen.toHashSet()
             val pm = context.packageManager
@@ -130,8 +134,8 @@ fun AppScopeDialog(scope: String, chosen: List<String>, onDismiss: () -> Unit, o
         }
     }
 
-    LaunchedEffect(showSystem) {
-        if (!showSystem || systemApps != null) return@LaunchedEffect
+    LaunchedEffect(mode, showSystem) {
+        if (mode == "all" || !showSystem || systemApps != null) return@LaunchedEffect
         systemApps = withContext(Dispatchers.IO) {
             val pm = context.packageManager
             pm.getInstalledApplications(0)
@@ -145,122 +149,125 @@ fun AppScopeDialog(scope: String, chosen: List<String>, onDismiss: () -> Unit, o
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp)) {
-                Text("模拟范围", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(8.dp))
-                ScopeOption("所有应用", "所有应用都看到模拟的位置、Wi-Fi、基站和卫星", mode == "all") { mode = "all" }
-                ScopeOption("仅选中的应用", "只有下面选中的应用看到模拟数据，其他应用（如导航）保持真实位置", mode == "selected") { mode = "selected" }
-                Text(
-                    "使用融合或网络定位的应用，其位置可能经由「Google Play 服务」或系统定位服务（如荣耀/华为/高德/OPPO/vivo/小米网络定位）获取；若单独勾选目标应用无效，可开启「显示系统应用」搜定位组件一并选中。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("搜索应用名或包名（已选 ${picked.value.size} 个）") },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "清除") }
-                        }
-                    },
-                )
-                Spacer(Modifier.height(8.dp))
-                val baseList = apps
-                val extraList = systemApps
-                val loading = baseList == null || (showSystem && extraList == null)
-                if (loading) {
-                    Column(
-                        Modifier.weight(1f).fillMaxWidth().padding(top = 40.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
-                        Text(
-                            if (showSystem && baseList != null) "正在读取全部系统应用…" else "正在读取应用列表…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0 && mode != "all"
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onDismiss) { Text("取消") }
+                    Text("模拟范围", modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = { onSave(mode, picked.value.toList()) },
+                        enabled = mode == "all" || picked.value.isNotEmpty()) { Text("保存") }
+                }
+                if (!typing) {
+                    Spacer(Modifier.height(8.dp))
+                    Segmented(listOf("所有应用", "仅选中的应用"), if (mode == "all") 0 else 1) {
+                        mode = if (it == 0) "all" else "selected"
                     }
+                    Spacer(Modifier.height(8.dp))
+                }
+                if (mode == "all") {
+                    Text("模拟会影响所有应用，包括地图和导航。", style = MaterialTheme.typography.bodyMedium)
+                    if (picked.value.isNotEmpty()) Text("已保留 ${picked.value.size} 个选择，切换到「仅选中的应用」后生效。",
+                        style = MaterialTheme.typography.bodySmall)
                 } else {
-                    val chosenSet = remember(chosen) { chosen.toHashSet() }
-                    val activeList = remember(baseList, extraList, showSystem, chosenSet) {
-                        val extra = extraList
-                        if (!showSystem || extra == null) baseList
-                        else (baseList + extra)
-                            .distinctBy { it.pkg }
-                            .sortedWith(compareBy({ it.pkg !in chosenSet }, { it.labelLower }))
-                    }
-                    val pickedSet = picked.value
-                    val filtered = remember(activeList, query, onlySelected, pickedSet) {
-                        val q = query.trim().lowercase(Locale.ROOT)
-                        activeList.filter {
-                            (q.isEmpty() || q in it.labelLower || q in it.pkgLower) &&
-                                (!onlySelected || it.pkg in pickedSet)
+                    OutlinedTextField(
+                        value = query, onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("搜索应用名或包名") },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "清除") }
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    val baseList = apps
+                    val extraList = systemApps
+                    val loading = baseList == null || (showSystem && extraList == null)
+                    if (loading) {
+                        Column(
+                            Modifier.weight(1f).fillMaxWidth().padding(top = 40.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+                            Text(
+                                if (showSystem && baseList != null) "正在读取全部系统应用…" else "正在读取应用列表…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        FilterChip(
-                            selected = onlySelected,
-                            onClick = { onlySelected = !onlySelected },
-                            shape = CircleShape,
-                            label = { Text("仅看已选 (${pickedSet.size})") },
-                        )
-                        FilterChip(
-                            selected = showSystem,
-                            onClick = { showSystem = !showSystem },
-                            shape = CircleShape,
-                            label = { Text("显示系统应用") },
-                        )
-                        TextButton(onClick = {
-                            picked.value = pickedSet + filtered.map { it.pkg }
-                        }) { Text("全选当前") }
-                        TextButton(onClick = { picked.value = emptySet() }) { Text("清空") }
-                    }
-                    LazyColumn(Modifier.weight(1f)) {
-                        items(filtered, key = { it.pkg }) { app ->
-                            val on = app.pkg in pickedSet
-                            Row(
-                                Modifier.fillMaxWidth().clickable { picked.value = if (on) pickedSet - app.pkg else pickedSet + app.pkg }
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(on, onCheckedChange = { picked.value = if (it) pickedSet + app.pkg else pickedSet - app.pkg })
-                                Column(Modifier.weight(1f)) {
-                                    Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        if (app.isSystem) "${app.pkg} · 系统" else app.pkg,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                    } else {
+                        val chosenSet = remember(chosen) { chosen.toHashSet() }
+                        val activeList = remember(baseList, extraList, showSystem, chosenSet) {
+                            val extra = extraList
+                            if (!showSystem || extra == null) baseList
+                            else (baseList + extra)
+                                .distinctBy { it.pkg }
+                                .sortedWith(compareBy({ it.pkg !in chosenSet }, { it.labelLower }))
+                        }
+                        val pickedSet = picked.value
+                        val filtered = remember(activeList, query, onlySelected, if (onlySelected) pickedSet else null) {
+                            val q = query.trim().lowercase(Locale.ROOT)
+                            if (q.isEmpty() && !onlySelected) activeList else activeList.filter {
+                                (q.isEmpty() || q in it.labelLower || q in it.pkgLower) &&
+                                    (!onlySelected || it.pkg in pickedSet)
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FilterChip(
+                                selected = onlySelected,
+                                onClick = { onlySelected = !onlySelected },
+                                shape = CircleShape,
+                                label = { Text("已选 (${pickedSet.size})") },
+                            )
+                            FilterChip(
+                                selected = showSystem,
+                                onClick = { showSystem = !showSystem },
+                                shape = CircleShape,
+                                label = { Text("含后台应用") },
+                            )
+                            TextButton(onClick = {
+                                picked.value = pickedSet + filtered.map { it.pkg }
+                            }) { Text("全选结果") }
+                            TextButton(onClick = {
+                                picked.value = pickedSet - filtered.map { it.pkg }.toSet()
+                            }) { Text("取消结果选择") }
+                        }
+                        LazyColumn(Modifier.weight(1f)) {
+                            if (!typing && query.isBlank() && !onlySelected) item {
+                                Text("部分应用通过系统服务定位。勾选共享服务可能影响其他应用。",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 6.dp))
+                            }
+                            if (filtered.isEmpty()) item {
+                                Text(if (onlySelected && pickedSet.isEmpty()) "尚未选择应用，请关闭「已选」" else "没有匹配的应用，请调整搜索或筛选条件")
+                            }
+                            items(filtered, key = { it.pkg }) { app ->
+                                val on = app.pkg in pickedSet
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { picked.value = if (on) pickedSet - app.pkg else pickedSet + app.pkg }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(on, onCheckedChange = { picked.value = if (it) pickedSet + app.pkg else pickedSet - app.pkg })
+                                    Column(Modifier.weight(1f)) {
+                                        Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            if (app.isSystem) "${app.pkg} · 系统" else app.pkg,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("取消") }
-                    Button(
-                        onClick = { onSave(mode, picked.value.toList()) },
-                        enabled = mode == "all" || picked.value.isNotEmpty(),
-                    ) { Text("保存") }
-                }
             }
-        }
-    }
-}
-
-@Composable
-private fun ScopeOption(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected, onClick = onClick)
-        Column {
-            Text(title)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

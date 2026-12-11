@@ -142,7 +142,7 @@ fun VectorMap(
     val selectEnv = rememberUpdatedState(onSelectEnvironment)
     val layers = remember {
         MapLibre.getInstance(context.applicationContext)
-        val options = MapLibreMapOptions.createFromAttributes(context).textureMode(true)
+        val options = MapLibreMapOptions.createFromAttributes(context).textureMode(true).logoEnabled(false).attributionEnabled(false).compassEnabled(false)
         VectorLayers(context, MapView(context, options).apply { onCreate(null) }, camera,
             onBearingChanged = { bearingChanged.value(it) },
             onTap = { tap.value(it) }, onLongPress = { longPress.value(it) },
@@ -260,7 +260,7 @@ fun EnvironmentMapPreview(
             val openClick = rememberUpdatedState(onOpenFullMap)
             val holder = remember {
                 MapLibre.getInstance(context.applicationContext)
-                val options = MapLibreMapOptions.createFromAttributes(context).textureMode(true)
+                val options = MapLibreMapOptions.createFromAttributes(context).textureMode(true).logoEnabled(false).attributionEnabled(false).compassEnabled(false)
                 val mv = MapView(context, options).apply { onCreate(null) }
                 mv to pinDrawable(context).bitmap
             }
@@ -308,9 +308,6 @@ fun EnvironmentMapPreview(
                         if (destroyedRef[0]) return@getMapAsync
                         mapRef[0] = m
                         m.uiSettings.apply {
-                            isLogoEnabled = false
-                            isAttributionEnabled = false
-                            isCompassEnabled = false
                             setAllGesturesEnabled(false)
                         }
                         m.addOnMapClickListener { openClick.value(); true }
@@ -425,9 +422,6 @@ private class VectorLayers(
             m.setMinZoomPreference(2.0)
             m.setMaxZoomPreference(19.0)
             m.uiSettings.apply {
-                isLogoEnabled = false
-                isAttributionEnabled = false // credited by the text overlay of the map screen
-                isCompassEnabled = false // handled by native Compose compass button in MapScreen
                 isRotateGesturesEnabled = true
                 isTiltGesturesEnabled = true
             }

@@ -2,6 +2,8 @@
 
 **主页与下载：<https://languang666.github.io/geoshift/>**（国内可选加速下载）
 
+**[3.8.2 预览版与 Motion 1.1.2](https://github.com/languang666/geoshift/releases/tag/v3.8.2-rc.1)** 改进模拟范围筛选、设置提示与步频诊断。Android 15 模拟器调试包冷启动时出现输入超时，仍在排查。日常使用建议保留稳定版。
+
 **3.8.1** 修复停止采集后仍可能写入、Wi-Fi 扫描结果过旧和摇杆锁定影响路线继续的问题。历史环境点可在地图完整查看，备份导入会提示文件夹超限，环境重命名支持单行横向滚动。详见 [3.8.1 验证记录](docs/reviews/2026-12-07-geoshift-3.8.1-stability.md)。
 
 原生 Kotlin + Jetpack Compose 编写的虚拟定位工具，使用流程参照 PortalDev。3.0 全部代码用 Kotlin 重写，Xposed 部分改用新版 libxposed API；界面改为 iOS 26 风格（悬浮毛玻璃标签栏、圆角分组列表、大标题、iOS 开关与分段控件，深浅色）。

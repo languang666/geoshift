@@ -168,7 +168,11 @@ fun SettingsScreen(
             SettingRow("模拟类型", if (st.xposed) "系统级，无需选择模拟位置应用" else "系统会保留模拟标记",
                 icon = Icons.Rounded.Tune, value = if (st.xposed) "Xposed" else "标准", onClick = { choice = "backend" })
             RowDivider()
-            SettingRow("模拟范围", if (st.xposed) "其他应用保持真实位置" else "仅 Xposed 模式可用",
+            SettingRow("模拟范围", when {
+                !st.xposed -> "仅 Xposed 模式可用"
+                st.onlySelected -> "仅对已选应用启用模拟"
+                else -> "模拟会影响所有应用，包括导航"
+            },
                 icon = Icons.Rounded.Apps, enabled = st.xposed,
                 value = if (st.onlySelected) "${st.packages.size} 个应用" else "所有应用",
                 onClick = { if (st.xposed) appScope = true })
@@ -259,9 +263,9 @@ fun SettingsScreen(
                 onCheckedChange = { on -> set(if (on) "震动反馈已开启" else "震动反馈已关闭") { it.copy(haptics = on) } })
         }
 
-        SectionTitle("高级")
+        SectionTitle("高级设置")
         SettingGroup {
-            SettingRow("高级选项", "上报间隔、持续上报、二次上报", icon = Icons.Rounded.Build,
+            SettingRow("位置上报策略", "间隔 ${st.interval} 毫秒 · 持续上报${if (st.keepReporting) "开" else "关"} · 二次上报${if (st.doubleReport) "开" else "关"}", icon = Icons.Rounded.Build,
                 value = if (advanced) "收起" else "展开", onClick = { advanced = !advanced })
             AnimatedVisibility(advanced) {
                 Column {
@@ -287,7 +291,10 @@ fun SettingsScreen(
             SettingRow("导入备份", "同 ID 记录会被更新", icon = Icons.Rounded.Download, onClick = onImport)
             RowDivider()
             SettingRow("清除诊断日志", null, icon = Icons.Rounded.CleaningServices, onClick = { confirm = "logs" })
-            RowDivider()
+        }
+
+        SectionTitle("危险操作")
+        SettingGroup {
             SettingRow("清除全部数据", "停止模拟并删除所有记录与预设", icon = Icons.Rounded.DeleteForever, onClick = { confirm = "all" })
         }
 
