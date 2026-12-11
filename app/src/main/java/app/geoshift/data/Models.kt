@@ -8,6 +8,7 @@ import app.geoshift.core.LatLon
 import app.geoshift.core.Repeat
 import app.geoshift.core.RouteAnchor
 import app.geoshift.core.RoutePlan
+import app.geoshift.core.WifiRadio
 import app.geoshift.core.WifiSpec
 import app.geoshift.map.MapSource
 import kotlinx.serialization.Serializable
@@ -188,8 +189,10 @@ data class WifiPreset(
     val ssid: String,
     val bssid: String,
     override val createdAt: Long = System.currentTimeMillis(),
+    val scan: ScannedWifi? = null,
 ) : Record {
-    val spec get() = WifiSpec(ssid, bssid.lowercase())
+    val spec get() = scan?.takeIf { it.ssid == ssid && it.bssid.equals(bssid, true) }
+        ?.let { buildSimWifiScan(listOf(it)).firstOrNull() } ?: WifiSpec(ssid, bssid.lowercase())
 }
 
 @Serializable
@@ -202,7 +205,41 @@ data class CellPreset(
 
 /** One access point from a real scan. */
 @Serializable
-data class ScannedWifi(val ssid: String, val bssid: String, val rssi: Int, val frequency: Int)
+data class ScannedWifi(
+    val ssid: String,
+    val bssid: String,
+    val rssi: Int,
+    val frequency: Int,
+    val radio: WifiRadio? = null,
+) {
+    fun summary(): String = buildList {
+        add("$rssi dBm")
+        add("$frequency MHz")
+        val channel = when (frequency) {
+            2484 -> 14
+            5935 -> 2
+            in 2412..2472 -> (frequency - 2407) / 5
+            in 4910..4980 -> (frequency - 4000) / 5
+            in 5005..5895 -> (frequency - 5000) / 5
+            in 5955..7115 -> (frequency - 5950) / 5
+            else -> null
+        }
+        if (channel != null) add("信道 $channel")
+        val info = radio ?: return@buildList
+        info.width?.let { listOf("20", "40", "80", "160", "80+80", "320").getOrNull(it) }
+            ?.let { add("带宽 $it MHz") }
+        when (info.standard) {
+            1 -> add("802.11a/b/g")
+            4 -> add("Wi-Fi 4 (802.11n)")
+            5 -> add("Wi-Fi 5 (802.11ac)")
+            6 -> add("Wi-Fi 6 (802.11ax)")
+            7 -> add("802.11ad")
+            8 -> add("Wi-Fi 7 (802.11be)")
+        }
+        if (info.responder80211mc == true) add("802.11mc 测距")
+        info.capabilities?.takeIf { it.isNotBlank() }?.let { add(it.take(512)) }
+    }.joinToString(" · ")
+}
 
 /** One cell from a real scan, preserving both serving cells and partial neighbor cells. */
 @Serializable
@@ -216,6 +253,7 @@ data class ScannedCell(
     val channel: Int? = null,
     val dbm: Int = -85,
     val registered: Boolean = false,
+    val dataOperator: Boolean = false,
 ) {
     /**
      * Converts a scanned serving or neighbor cell to [CellSpec] (unavailable fields become "" / -1,
@@ -269,10 +307,12 @@ private data class CellIdentityKey(
  * cells down to one primary serving cell (plus an optional same-PLMN 5G NSA companion).
  */
 internal fun buildSimCells(scanned: List<ScannedCell>, sdkInt: Int): List<CellSpec> {
+    val preferred = scanned.firstOrNull { it.registered && it.dataOperator && it.mcc.isNotBlank() && it.mnc.isNotBlank() }
     val ordered = scanned.mapNotNull { it.toSpec() }
         .filter { it.type != CellType.NR || sdkInt >= 29 }
         .sortedWith(
             compareByDescending<CellSpec> { it.registered }
+                .thenByDescending { it.mcc == preferred?.mcc && it.mnc == preferred.mnc }
                 .thenByDescending { it.cid >= 0 }
                 .thenByDescending { it.dbm },
         )
@@ -300,7 +340,11 @@ internal fun buildSimCells(scanned: List<ScannedCell>, sdkInt: Int): List<CellSp
 
 /** Converts all scanned Wi-Fi access points (including hidden SSIDs) into a deduplicated scan list. */
 internal fun buildSimWifiScan(scanned: List<ScannedWifi>): List<WifiSpec> =
-    scanned.mapNotNull { Validate.wifiScanSpec(it.ssid, it.bssid, it.rssi, it.frequency) }
+    scanned.mapNotNull { ap ->
+        Validate.wifiScanSpec(ap.ssid, ap.bssid, ap.rssi, ap.frequency)?.copy(
+            radio = ap.radio?.copy(capabilities = ap.radio.capabilities?.take(512)),
+        )
+    }
         .sortedByDescending { it.rssi }
         .distinctBy { it.bssid }
         .take(Validate.MAX_WIFI)
@@ -308,6 +352,11 @@ internal fun buildSimWifiScan(scanned: List<ScannedWifi>): List<WifiSpec> =
 /** Picks the primary connected Wi-Fi candidate, preferring the strongest visible-SSID AP. */
 internal fun primaryWifi(scan: List<WifiSpec>): WifiSpec? =
     scan.firstOrNull { it.ssid.isNotBlank() } ?: scan.firstOrNull()
+
+internal fun stopSatelliteSettings(settings: Settings): Settings = settings.copy(gnss = false)
+
+internal fun ScannedCell.withDataOperator(operator: String): ScannedCell =
+    copy(dataOperator = registered && mcc.isNotEmpty() && mnc.isNotEmpty() && operator == mcc + mnc)
 
 /** Clears location simulation along with Wi-Fi and cell simulation toggles while keeping configured presets. */
 internal fun stopRuntime(r: Runtime): Runtime =
@@ -463,6 +512,7 @@ fun buildDefaultEnvironmentName(address: String, timeText: String): String {
 }
 
 internal fun cellCidLabel(type: String): String = when (type.uppercase(Locale.ROOT)) {
+    "LTE" -> "CI"
     "NR" -> "NCI"
     "CDMA" -> "BID"
     else -> "CID"
@@ -494,7 +544,7 @@ internal fun formatCellMetrics(
 ): String {
     val upper = type.uppercase(Locale.ROOT)
     return buildList {
-        if (includeCarrier && mcc.isNotBlank() && mnc.isNotBlank()) add(Geoshift.carrier(mcc, mnc))
+        if (includeCarrier && mcc.isNotBlank() && mnc.isNotBlank()) add("${Geoshift.carrier(mcc, mnc)} ($mcc-$mnc)")
         area?.takeIf { it >= 0 }?.let { add("${cellAreaLabel(upper)} $it") }
         cid?.takeIf { it >= 0 }?.let { add("${cellCidLabel(upper)} $it") }
         if (upper != "GSM") pci?.takeIf { it >= 0 }?.let { add("${cellPciLabel(upper)} $it") }

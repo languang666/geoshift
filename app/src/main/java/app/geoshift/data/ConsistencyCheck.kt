@@ -17,9 +17,10 @@ data class DeviceRadioState(
     val networkGen: NetworkGeneration,
     val cellularDetail: String,
     val wifiEnabled: Boolean,
+    val operator: String = "",
 )
 
-enum class ConsistencyKind { NETWORK_GENERATION, WIFI_DISABLED }
+enum class ConsistencyKind { NETWORK_GENERATION, OPERATOR, WIFI_DISABLED }
 
 /** Warning surfaced to the user before enabling simulated cell / Wi-Fi data. */
 data class ConsistencyWarning(
@@ -39,7 +40,7 @@ fun cellTypeGeneration(type: CellType): NetworkGeneration = when (type) {
 /** Maps Android TelephonyManager.NETWORK_TYPE_* integers to a cellular generation without needing framework stubs. */
 fun networkTypeGeneration(networkType: Int): NetworkGeneration = when (networkType) {
     20 -> NetworkGeneration.G5 // NETWORK_TYPE_NR
-    13, 18, 19 -> NetworkGeneration.G4 // LTE, IWLAN, LTE_CA
+    13, 19 -> NetworkGeneration.G4 // LTE and LTE_CA. IWLAN is not a cellular generation.
     3, 5, 6, 8, 9, 10, 12, 14, 15, 17 -> NetworkGeneration.G3 // UMTS..TD_SCDMA
     1, 2, 4, 7, 11, 16 -> NetworkGeneration.G2 // GPRS, EDGE, CDMA, 1xRTT, IDEN, GSM
     else -> NetworkGeneration.UNKNOWN
@@ -89,6 +90,15 @@ fun checkEnvironmentConsistency(
             ),
         )
     }
+    val serving = cells.firstOrNull { it.registered }
+    if (serving != null && serving.mcc.isNotEmpty() && serving.mnc.isNotEmpty() &&
+        device.operator.isNotBlank() && serving.mcc + serving.mnc != device.operator) {
+        add(ConsistencyWarning(
+            ConsistencyKind.OPERATOR, "数据卡运营商不一致",
+            "采集主小区 ${serving.mcc}-${serving.mnc}，当前数据网络 ${device.operator}。",
+            "请确认默认上网卡与采集时一致。",
+        ))
+    }
     if (wifiCount > 0 && !device.wifiEnabled) {
         add(
             ConsistencyWarning(
@@ -99,4 +109,17 @@ fun checkEnvironmentConsistency(
             ),
         )
     }
+}
+
+/** Only report a match for values that the device actually exposed. */
+internal fun radioStatus(cells: List<CellSpec>, wifiCount: Int, device: DeviceRadioState): Pair<Boolean?, String> {
+    val warnings = checkEnvironmentConsistency(cells, wifiCount, device)
+    if (warnings.isNotEmpty()) return false to warnings.joinToString(" · ") { it.title }
+    val serving = cells.firstOrNull { it.registered }
+    if (cells.isEmpty() && wifiCount == 0) return null to "无网络数据可比对"
+    if (cells.isNotEmpty() && (serving == null || device.networkGen == NetworkGeneration.UNKNOWN ||
+            device.operator.isBlank() || serving.mcc.isBlank() || serving.mnc.isBlank())) {
+        return null to "网络信息不足，无法完整核对"
+    }
+    return true to if (serving == null) "Wi-Fi 已开启" else "网络一致 · ${device.networkGen.label} · ${device.operator}"
 }

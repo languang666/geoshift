@@ -82,7 +82,7 @@ object Validate {
     fun wifiScanSpec(ssid: String, bssid: String, rssi: Int, frequency: Int): WifiSpec? {
         val cleanBssid = bssid.trim()
         if (!cleanBssid.matches(BSSID)) return null
-        val cleanSsid = ssid.trim()
+        val cleanSsid = ssid
         if (cleanSsid.toByteArray().size > 32) return null
         return WifiSpec(
             ssid = cleanSsid,

@@ -537,7 +537,7 @@ fun ConsistencyWarningDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.WarningAmber, null, tint = Warning) },
+        icon = { Icon(Icons.Rounded.WarningAmber, null, tint = Danger) },
         title = { Text("环境状态一致性提示") },
         text = {
             Column(
@@ -548,11 +548,11 @@ fun ConsistencyWarningDialog(
                     Column(
                         Modifier.fillMaxWidth()
                             .clip(MaterialTheme.shapes.medium)
-                            .background(Warning.copy(alpha = 0.12f))
+                            .background(Danger.copy(alpha = 0.12f))
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(w.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(w.title, color = Danger, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(w.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
                         Text(w.suggestion, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         when (w.kind) {
@@ -560,7 +560,7 @@ fun ConsistencyWarningDialog(
                                 onClick = { openAction(AndroidSettings.ACTION_WIFI_SETTINGS) },
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 2.dp),
                             ) { Text("打开系统 Wi-Fi 设置") }
-                            ConsistencyKind.NETWORK_GENERATION -> TextButton(
+                            ConsistencyKind.NETWORK_GENERATION, ConsistencyKind.OPERATOR -> TextButton(
                                 onClick = {
                                     openAction(
                                         AndroidSettings.ACTION_NETWORK_OPERATOR_SETTINGS,
@@ -617,5 +617,5 @@ fun formatEnvironmentDetails(e: app.geoshift.data.EnvironmentRecord): String = b
     }
     appendLine()
     appendLine("Wi-Fi ${e.wifi.size} 个")
-    e.wifi.forEach { w -> appendLine("· ${w.ssid.ifEmpty { "隐藏网络" }} ${w.bssid} ${w.rssi} dBm ${w.frequency} MHz") }
+    e.wifi.forEach { w -> appendLine("· ${w.ssid.ifEmpty { "隐藏网络" }} ${w.bssid} ${w.summary()}") }
 }

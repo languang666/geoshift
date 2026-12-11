@@ -26,6 +26,7 @@ import android.telephony.CellSignalStrengthNr
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
+import app.geoshift.core.WifiRadio
 import app.geoshift.core.CellType
 import app.geoshift.core.GnssProfile
 import java.io.Closeable
@@ -60,7 +61,16 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
             .filter { !it.BSSID.isNullOrBlank() }
             .sortedByDescending { it.level }
             .distinctBy { it.BSSID.orEmpty().lowercase(Locale.ROOT) }
-            .map { ScannedWifi(it.SSID.orEmpty(), it.BSSID.orEmpty().lowercase(Locale.ROOT), it.level, it.frequency) }
+            .map {
+                ScannedWifi(it.SSID.orEmpty(), it.BSSID.orEmpty().lowercase(Locale.ROOT), it.level, it.frequency,
+                    WifiRadio(
+                        capabilities = it.capabilities?.take(512), width = it.channelWidth,
+                        center0 = it.centerFreq0, center1 = it.centerFreq1,
+                        standard = if (Build.VERSION.SDK_INT >= 30) it.wifiStandard else null,
+                        responder80211mc = it.is80211mcResponder,
+                    ),
+                )
+            }
     }
 
     @SuppressLint("MissingPermission") // wifi() checks location access and handles platform permission failures.
@@ -89,6 +99,11 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
         }
     }
 
+    private fun dataOperator(tm: TelephonyManager): String = runCatching {
+        val sub = SubscriptionManager.getDefaultDataSubscriptionId()
+        if (sub == SubscriptionManager.INVALID_SUBSCRIPTION_ID) "" else tm.createForSubscriptionId(sub).networkOperator.orEmpty()
+    }.getOrDefault("")
+
     fun cells(): List<ScannedCell> {
         requireLocation()
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) fail("此设备没有蜂窝通信硬件。")
@@ -108,8 +123,10 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
         } catch (_: SecurityException) {
             fail("读取基站需要精确位置权限。")
         }
-        return out.sortedWith(
+        val operator = dataOperator(tm)
+        return out.map { it.withDataOperator(operator) }.sortedWith(
             compareByDescending<ScannedCell> { it.registered }
+                .thenByDescending { it.dataOperator }
                 .thenByDescending { it.cid != null }
                 .thenByDescending { it.dbm },
         ).distinctBy { CellScanKey(it.type, it.mcc, it.mnc, it.cid, it.area, it.pci, it.channel) }
@@ -151,7 +168,10 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
         else TelephonyManager.NETWORK_TYPE_UNKNOWN
         val registeredTypes: List<CellType> = if (hasFineLocation) {
             runCatching {
-                tm.allCellInfo.orEmpty().mapNotNull(::parse).filter { it.registered }.mapNotNull { it.toSpec()?.type }
+                val operator = dataOperator(baseTm)
+                val registered = tm.allCellInfo.orEmpty().mapNotNull(::parse).filter { it.registered }
+                registered.filter { it.withDataOperator(operator).dataOperator }.ifEmpty { registered }
+                    .mapNotNull { it.toSpec()?.type }
             }.getOrDefault(emptyList())
         } else {
             emptyList()
@@ -164,7 +184,7 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
             NetworkGeneration.G2 -> "2G"
             NetworkGeneration.UNKNOWN -> ""
         }
-        return DeviceRadioState(gen, detail, wifiEnabled)
+        return DeviceRadioState(gen, detail, wifiEnabled, dataOperator(baseTm))
     }
 
     /** Asks the modem for fresh cell info; null on timeout or error. */
@@ -187,7 +207,7 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
         return answer.get()
     }
 
-    /** Passive GNSS reception observer started alongside real location acquisition. */
+    /** Temporary GNSS reception observer started alongside real location acquisition. */
     class GnssProbe internal constructor(
         private val lm: LocationManager,
     ) : Closeable {
@@ -200,6 +220,10 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
         private var bestUsed = 0
         private var bestMeanCn0 = 0.0
         private var bestMaxCn0 = 0.0
+
+        private val gps = object : androidx.core.location.LocationListenerCompat {
+            override fun onLocationChanged(location: android.location.Location) = Unit
+        }
 
         private val callback = object : GnssStatus.Callback() {
             override fun onSatelliteStatusChanged(status: GnssStatus) {
@@ -239,10 +263,13 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
         @SuppressLint("MissingPermission")
         internal fun start(): Boolean {
             return try {
-                if (Build.VERSION.SDK_INT >= 30) {
+                val registered = if (Build.VERSION.SDK_INT >= 30) {
                     lm.registerGnssStatusCallback(Runnable::run, callback)
-                } else {
-                    registerLegacy()
+                } else registerLegacy()
+                if (!registered) return false
+                // A cached location does not start the receiver. Keep GPS active only during the probe.
+                runCatching {
+                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, gps, Looper.getMainLooper())
                 }
                 true
             } catch (_: SecurityException) {
@@ -254,11 +281,11 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
 
         @Suppress("DEPRECATION")
         @SuppressLint("MissingPermission")
-        private fun registerLegacy() {
-            lm.registerGnssStatusCallback(callback, Handler(Looper.getMainLooper()))
+        private fun registerLegacy(): Boolean {
+            return lm.registerGnssStatusCallback(callback, Handler(Looper.getMainLooper()))
         }
 
-        fun awaitResult(minWindowMs: Long = 2500L): GnssProfile? {
+        fun awaitResult(minWindowMs: Long = 8000L): GnssProfile? {
             val deadline = startedAtMs + minWindowMs.coerceAtLeast(0L)
             lock.withLock {
                 while (!closed.get()) {
@@ -273,13 +300,14 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
                         break
                     }
                 }
-                if (callbacks == 0) return null
+                if (callbacks == 0 || bestVisible == 0) return null
                 return GnssProfile.fromObservation(bestVisible, bestUsed, bestMeanCn0, bestMaxCn0)
             }
         }
 
         override fun close() {
             if (closed.compareAndSet(false, true)) {
+                runCatching { lm.removeUpdates(gps) }
                 runCatching { lm.unregisterGnssStatusCallback(callback) }
                 lock.withLock { changed.signalAll() }
             }

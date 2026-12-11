@@ -112,11 +112,22 @@ data class RouteAnchor(
 )
 
 @Serializable
+data class WifiRadio(
+    val capabilities: String? = null,
+    val width: Int? = null,
+    val center0: Int = 0,
+    val center1: Int = 0,
+    val standard: Int? = null,
+    val responder80211mc: Boolean? = null,
+)
+
+@Serializable
 data class WifiSpec(
     val ssid: String,
     val bssid: String,
     val rssi: Int = -48,
     val frequency: Int = 2437,
+    val radio: WifiRadio? = null,
 ) {
     val safeRssi get() = rssi.coerceIn(-127, 0)
     val safeFrequency get() = if (frequency in 2400..7125) frequency else 2437
@@ -182,3 +193,12 @@ data class CellSpec(
     val dbm: Int = -85,
     val registered: Boolean = true,
 )
+
+/** The UI and Android network state must resolve the same PLMN to the same name. */
+internal fun carrierName(mcc: String, mnc: String): String? = if (mcc != "460") null else when (mnc) {
+    "00", "02", "04", "07", "08" -> "中国移动"
+    "01", "06", "09" -> "中国联通"
+    "03", "05", "11" -> "中国电信"
+    "15" -> "中国广电"
+    else -> null
+}

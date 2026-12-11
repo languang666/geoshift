@@ -332,11 +332,11 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
         }
     }
 
-    val form = editing?.let { WifiDraft(it.name, it.ssid, it.bssid) } ?: creating
+    val form = editing?.let { WifiDraft(it.name, it.ssid, it.bssid, it.scan) } ?: creating
     if (form != null) {
         WifiDialog(form, title = if (editing != null) "编辑Wi-Fi" else "添加Wi-Fi", onDismiss = { editing = null; creating = null }) { name, ssid, bssid ->
             val id = editing?.id
-            vm.run(if (id != null) "预设已更新" else "预设已添加") { saveWifiPreset(name, ssid, bssid, id) }
+            vm.run(if (id != null) "预设已更新" else "预设已添加") { saveWifiPreset(name, ssid, bssid, id, form.scan) }
         }
     }
     deleting?.let { p ->
@@ -359,7 +359,7 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
             },
             onPick = { row ->
                 scan = null
-                creating = WifiDraft(row.title, row.value.ssid, row.value.bssid)
+                creating = WifiDraft(row.title, row.value.ssid, row.value.bssid, row.value)
             },
             onDismiss = { scan = null },
         )
@@ -477,7 +477,7 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
         if (s.cellPresets.isEmpty()) item { EmptyState(Icons.Rounded.CellTower, "没有基站预设", "点击「扫描」可添加或一键模拟全部基站小区，也可手动添加基站预设") }
         items(s.cellPresets, key = { it.id }) { p ->
             PresetItem(Icons.Rounded.CellTower, p.name,
-                "${p.cell.type} · ${Geoshift.carrier(p.cell.mcc, p.cell.mnc)} · ${if (p.cell.type == CellType.GSM) "LAC" else "TAC"} ${p.cell.area} · CID ${p.cell.cid}",
+                "${p.cell.type} · ${formatCellDetail(p.cell)}",
                 active = r.cellEnabled && r.cellPresetId == p.id,
                 onApply = { runWithCellCheck(listOf(p.cell)) { vm.run("${p.name} 的基站设置已应用") { applyCellPreset(p.id) } } },
                 onEdit = { editing = p }, onDelete = { deleting = p })
@@ -530,7 +530,7 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
 
 private fun formatCellSummary(c: CellSpec): String = buildList {
     add(c.type.name)
-    if (c.mcc.isNotBlank() && c.mnc.isNotBlank()) add(Geoshift.carrier(c.mcc, c.mnc))
+    if (c.mcc.isNotBlank() && c.mnc.isNotBlank()) add("${Geoshift.carrier(c.mcc, c.mnc)} (${c.mcc}-${c.mnc})")
     if (c.cid >= 0) {
         add("${cellCidLabel(c.type.name)} ${c.cid}")
     } else if (c.pci >= 0 && c.type != CellType.GSM) {
@@ -602,7 +602,12 @@ private fun CellDialog(initial: CellDraft, title: String, onDismiss: () -> Unit,
                     }
                     OutlinedTextField(
                         value = values[key].orEmpty(), onValueChange = { values[key] = it },
-                        label = { Text(label) }, supportingText = { Text(support) }, singleLine = true,
+                        label = { Text(when (key) {
+                            "cid" -> "小区识别码 ${cellCidLabel(type)}"
+                            "area" -> "位置区域码 ${app.geoshift.data.cellAreaLabel(type)}"
+                            "pci" -> "物理小区 ${cellPciLabel(type)}"
+                            else -> label
+                        }) }, supportingText = { Text(support) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -629,7 +634,7 @@ private fun CellDialog(initial: CellDraft, title: String, onDismiss: () -> Unit,
 }
 
 /** Editor contents for a Wi-Fi preset. */
-private data class WifiDraft(val name: String = "", val ssid: String = "", val bssid: String = "")
+private data class WifiDraft(val name: String = "", val ssid: String = "", val bssid: String = "", val scan: ScannedWifi? = null)
 
 /** Editor contents for a cell preset, as text fields. */
 private data class CellDraft(

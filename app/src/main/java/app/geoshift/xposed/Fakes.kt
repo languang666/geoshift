@@ -13,6 +13,7 @@ import android.telephony.CellInfoGsm
 import android.telephony.CellInfoLte
 import android.telephony.CellInfoWcdma
 import androidx.annotation.RequiresApi
+import app.geoshift.core.carrierName
 import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
 import app.geoshift.core.Fix
@@ -115,7 +116,7 @@ object Fakes {
     /** Identity of the serving simulated cell, or one with every field unavailable. */
     fun cellIdentityOrEmpty(c: SimConfig): Any {
         val candidates = listOfNotNull(
-            c.cells.firstOrNull { it.registered && it.cid >= 0 },
+            primaryCell(c),
             c.cells.firstOrNull { it.cid >= 0 },
             c.cells.firstOrNull(),
         ).distinct()
@@ -147,6 +148,11 @@ object Fakes {
             } else {
                 Reflect.set(identity, "mMcc", v.mcc.toInt(), "基站")
                 Reflect.set(identity, "mMnc", v.mnc.toInt(), "基站")
+            }
+        }
+        carrierName(v.mcc, v.mnc)?.let { name ->
+            for (field in listOf("mAlphaLong", "mAlphaShort")) {
+                runCatching { Reflect.field(identity.javaClass, field)?.set(identity, name) }
             }
         }
         if (v.cid >= 0) {
@@ -288,6 +294,7 @@ object Fakes {
         if (c.cells.isEmpty()) return copy
         val identity = cellIdentityOrEmpty(c)
         val primary = primaryCell(c)
+        val operator = primary?.takeIf { it.mcc.isNotBlank() && it.mnc.isNotBlank() }
         val targetTech = networkTypeFor(c)
         val nrState = if (primary?.type == CellType.NR || hasNsaPair(c)) 3 else 0
         val real = Reflect.get(state, "mNetworkRegistrationInfos", "网络状态") as List<*>
@@ -296,6 +303,9 @@ object Fakes {
             if (Reflect.get(real[i]!!, "mCellIdentity", "网络注册") != null) {
                 val nri = safe[i]!!
                 Reflect.set(nri, "mCellIdentity", identity, "网络注册")
+                if (operator != null) runCatching {
+                    Reflect.field(nri.javaClass, "mRegisteredPlmn")?.set(nri, operator.mcc + operator.mnc)
+                }
                 runCatching {
                     if (targetTech != null && Reflect.hasField(nri.javaClass, "mAccessNetworkTechnology")) {
                         Reflect.set(nri, "mAccessNetworkTechnology", targetTech, "网络注册")
@@ -311,11 +321,19 @@ object Fakes {
                 }
             }
         }
-        if (primary != null && primary.mcc.isNotEmpty() && primary.mnc.isNotEmpty()) {
-            runCatching {
-                if (Reflect.hasField(copy.javaClass, "mOperatorNumeric")) {
-                    Reflect.set(copy, "mOperatorNumeric", primary.mcc + primary.mnc, "网络状态")
-                }
+        if (operator != null) {
+            val numeric = operator.mcc + operator.mnc
+            val name = carrierName(operator.mcc, operator.mnc)
+            val changed = Reflect.callOrNull(copy, "getOperatorNumeric") != numeric
+            if (changed || name != null) {
+                val label = name ?: numeric
+                runCatching { Reflect.call(copy, "setOperatorName", label, label, numeric) }
+                    .onFailure {
+                        for ((key, value) in listOf("mOperatorNumeric" to numeric,
+                            "mOperatorAlphaLong" to label, "mOperatorAlphaShort" to label)) {
+                            runCatching { Reflect.field(copy.javaClass, key)?.set(copy, value) }
+                        }
+                    }
             }
         }
         return copy
@@ -401,12 +419,29 @@ object Fakes {
             run {
                 r.SSID = w.ssid
                 r.BSSID = w.bssid.lowercase(Locale.ROOT)
-                r.capabilities = "[WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS]"
+                r.capabilities = w.radio?.capabilities ?: "[WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS]"
+                // Android 13 getInformationElements() calls Arrays.asList on this nullable field.
+                // Keep an empty typed array through parceling instead of synthesizing beacon data.
+                runCatching {
+                    Reflect.field(r.javaClass, "informationElements")?.let { f ->
+                        f.set(r, java.lang.reflect.Array.newInstance(f.type.componentType!!, 0))
+                    }
+                }
+                w.radio?.let { radio ->
+                    radio.width?.takeIf { it in 0..5 }?.let { r.channelWidth = it }
+                    r.centerFreq0 = radio.center0
+                    r.centerFreq1 = radio.center1
+                    if (Build.VERSION.SDK_INT >= 30) radio.standard?.let { Reflect.callOrNull(r, "setWifiStandard", it) }
+                    if (radio.responder80211mc == true) Reflect.callOrNull(r, "setFlag", 2L)
+                }
                 r.level = RadioSignal.wifiRssi(w, c.noiseSeed, nowMs)
                 r.frequency = w.safeFrequency
                 r.timestamp = (scanBucketUs + apOffsetUs).coerceAtMost(nowMs * 1000L)
             }
-            wifiSsid(w.ssid)?.let { Reflect.callOrNull(r, "setWifiSsid", it) }
+            wifiSsid(w.ssid)?.let {
+                Reflect.callOrNull(r, "setWifiSsid", it)
+                if (Reflect.getOrNull(r, "wifiSsid") == null) runCatching { Reflect.set(r, "wifiSsid", it) }
+            }
             out.add(r)
         }
         return out
@@ -454,6 +489,7 @@ object Fakes {
             Reflect.call(info, "setSSID", wifiSsid(wifi.ssid) ?: error("WifiSsid unavailable"))
         }
         Reflect.call(info, "setFrequency", wifi.safeFrequency)
+        wifi.radio?.standard?.let { Reflect.callOrNull(info, "setWifiStandard", it) }
         Reflect.call(info, "setRssi", RadioSignal.wifiRssi(wifi, seed, atMs))
         return info
     }

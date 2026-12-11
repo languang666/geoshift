@@ -26,6 +26,15 @@ object Backup {
 
     private val pretty = kotlinx.serialization.json.Json { prettyPrint = true; encodeDefaults = true }
 
+    internal fun exportEnvironments(records: List<EnvironmentRecord>, ids: Set<String>): String {
+        val selected = records.filter { it.id in ids }
+        if (selected.isEmpty() || selected.size != ids.size) fail("环境记录已变更，请重新选择。")
+        return kotlinx.serialization.json.Json { encodeDefaults = true }.encodeToString(V3.serializer(), V3(
+            environments = selected,
+            environmentFolders = selected.map { it.folder }.filter { it.isNotBlank() }.distinct(),
+        ))
+    }
+
     fun export(store: Store): String = pretty.encodeToString(V3.serializer(), V3(
         places = store.places.items.value, routes = store.routes.items.value, wifiPresets = store.wifiPresets.items.value,
         cellPresets = store.cellPresets.items.value, environments = store.environments.items.value,

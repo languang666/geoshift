@@ -91,6 +91,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.geoshift.core.LatLon
 import app.geoshift.data.ConsistencyWarning
+import android.content.Intent
+import android.provider.Settings as AndroidSettings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import app.geoshift.data.buildSimCells
+import app.geoshift.data.buildSimWifiScan
+import app.geoshift.data.radioStatus
 import app.geoshift.data.EnvironmentRecord
 import app.geoshift.ui.AppState
 import app.geoshift.data.RoadProfile
@@ -148,6 +161,18 @@ fun HistoryScreen(
     var selectionMode by rememberSaveable { mutableStateOf(false) }
     var reorderMode by rememberSaveable { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var exportIds by rememberSaveable { mutableStateOf(arrayOf<String>()) }
+    val exportSelected = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val ids = exportIds.toSet()
+        exportIds = emptyArray()
+        if (uri != null && ids.isNotEmpty()) vm.run("已导出 ${ids.size} 条环境记录，可在设置中导入备份") {
+            exportEnvironmentsTo(uri, ids)
+        }
+    }
+    fun exportRecords(ids: Set<String>) {
+        exportIds = ids.toTypedArray()
+        exportSelected.launch("geoshift-environments-${System.currentTimeMillis()}.json")
+    }
     var confirmBatchDelete by remember { mutableStateOf(false) }
     var createFolderIds by remember { mutableStateOf<Set<String>?>(null) }
     var manageFolders by remember { mutableStateOf(false) }
@@ -239,6 +264,9 @@ fun HistoryScreen(
                 }
                 if (selectedIds.isNotEmpty()) {
                     if (tab == 2) {
+                        IconButton(onClick = { exportRecords(selectedIds intersect rows.map { it.id }.toSet()) }) {
+                            Icon(Icons.Rounded.Upload, "导出选中环境")
+                        }
                         IconButton(onClick = { moveFolderIds = selectedIds }) {
                             Icon(Icons.Rounded.DriveFileMove, "移动到文件夹")
                         }
@@ -476,6 +504,7 @@ fun HistoryScreen(
                 val close = { sheet = null }
                 val envRecord = if (row.key == "environments") s.environments.firstOrNull { it.id == row.id } else null
                 if (envRecord != null) {
+                    EnvironmentRadioStatus(envRecord, vm)
                     EnvironmentMapPreview(
                         position = envRecord.position,
                         online = s.settings.privacyAccepted,
@@ -518,6 +547,10 @@ fun HistoryScreen(
                     else -> {
                         SheetAction(Icons.Rounded.PlayArrow, "载入并开始模拟（位置、基站、Wi-Fi、卫星特征）") {
                             close(); launchEnvironmentWithCheck(row.id)
+                        }
+                        SheetAction(Icons.Rounded.Upload, "导出此环境") {
+                            close()
+                            exportRecords(setOf(row.id))
                         }
                         if (envRecord != null) {
                             SheetAction(Icons.Rounded.Map, "在地图中查看位置") {
@@ -814,4 +847,38 @@ private fun kindOf(key: String) = when (key) {
     "locations" -> app.geoshift.data.RecordKind.PLACES
     "routes" -> app.geoshift.data.RecordKind.ROUTES
     else -> app.geoshift.data.RecordKind.ENVIRONMENTS
+}
+
+@Composable
+private fun EnvironmentRadioStatus(record: EnvironmentRecord, vm: AppViewModel) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var status by remember(record) { mutableStateOf<Pair<Boolean?, String>>(null to "正在核对网络…") }
+    LaunchedEffect(record, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            status = withContext(Dispatchers.IO) {
+                try {
+                    val cells = buildSimCells(record.cells, android.os.Build.VERSION.SDK_INT)
+                    val wifi = buildSimWifiScan(record.wifi)
+                    if ((record.cells.isNotEmpty() && cells.isEmpty()) || (record.wifi.isNotEmpty() && wifi.isEmpty())) {
+                        null to "部分记录无法载入，请查看环境详情"
+                    } else radioStatus(cells, wifi.size, vm.engine.scanner.currentRadioState())
+                } catch (_: SecurityException) {
+                    null to "无法读取设备网络状态"
+                }
+            }
+        }
+    }
+    Column(Modifier.padding(horizontal = 24.dp)) {
+        Text(status.second, style = MaterialTheme.typography.bodyMedium, color = when (status.first) {
+            true -> app.geoshift.ui.theme.Success
+            false -> Danger
+            null -> MaterialTheme.colorScheme.onSurfaceVariant
+        })
+        if (record.cells.isNotEmpty()) TextButton(onClick = {
+            runCatching { context.startActivity(Intent(AndroidSettings.ACTION_NETWORK_OPERATOR_SETTINGS)) }
+                .recoverCatching { context.startActivity(Intent(AndroidSettings.ACTION_WIRELESS_SETTINGS)) }
+                .onFailure { vm.toast("请从系统设置打开移动网络") }
+        }) { Text("系统移动网络设置 · 4G / 5G") }
+    }
 }

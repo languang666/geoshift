@@ -14,6 +14,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings.canDrawOverlays
 import app.geoshift.BuildConfig
+import app.geoshift.core.carrierName
 import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
 import app.geoshift.core.Geo
@@ -572,6 +573,7 @@ class Geoshift private constructor(context: Context) {
     }
 
     internal fun stopSimulationRuntime(error: String? = null) {
+        store.updateSettings(::stopSatelliteSettings)
         store.updateRuntime {
             _joystickGeneration.value++
             stopRuntime(it).copy(error = error ?: it.error)
@@ -736,7 +738,6 @@ class Geoshift private constructor(context: Context) {
                 wifiEnabled = false, cellEnabled = false, environmentName = "", gnssProfile = null, speed = 0.0,
             )
         }
-        store.updateSettings { it.copy(gnss = false) }
     }
 
     // ---- Records ------------------------------------------------------------------------------
@@ -825,9 +826,13 @@ class Geoshift private constructor(context: Context) {
         if (!capabilities().hookActive) fail("未检测到 Geoshift 系统模块：请在 Xposed 框架中启用 Geoshift 并重启手机。")
     }
 
-    fun saveWifiPreset(name: String, ssid: String, bssid: String, id: String? = null): String {
+    fun saveWifiPreset(name: String, ssid: String, bssid: String, id: String? = null, scan: ScannedWifi? = null): String {
         Validate.wifi(ssid, bssid)
-        return (id ?: newId()).also { store.wifiPresets.put(WifiPreset(it, Validate.name(name), ssid.trim(), bssid.trim().lowercase(Locale.ROOT))) }
+        val mac = bssid.trim().lowercase(Locale.ROOT)
+        val source = scan?.takeIf { it.ssid == ssid && it.bssid.equals(mac, true) }
+        return (id ?: newId()).also {
+            store.wifiPresets.put(WifiPreset(it, Validate.name(name), source?.ssid ?: ssid.trim(), mac, scan = source))
+        }
     }
 
     fun applyWifiPreset(id: String) {
@@ -910,11 +915,11 @@ class Geoshift private constructor(context: Context) {
     }
 
     fun scanWifi(): List<ScanRow<ScannedWifi>> = scanner.wifi().map {
-        ScanRow(it.ssid.ifBlank { "未命名网络" }, "${it.bssid} · ${it.rssi} dBm · ${it.frequency} MHz", it)
+        ScanRow(it.ssid.ifBlank { "未命名网络" }, "${it.bssid} · ${it.summary()}", it)
     }
 
     fun scanCells(): List<ScanRow<ScannedCell>> = scanner.cells().map { c ->
-        val carrierText = if (c.mcc.isNotBlank() && c.mnc.isNotBlank()) " · ${carrier(c.mcc, c.mnc)}" else ""
+        val carrierText = if (c.mcc.isNotBlank() && c.mnc.isNotBlank()) " · ${carrier(c.mcc, c.mnc)} (${c.mcc}-${c.mnc})" else ""
         val title = "${c.type}$carrierText${if (c.registered) " · 已注册" else " · 邻区"}"
         val subtitle = formatCellMetrics(c.type, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.dbm, includeCarrier = false)
         ScanRow(title, subtitle, c)
@@ -924,7 +929,7 @@ class Geoshift private constructor(context: Context) {
 
     /**
      * Records where the phone really is together with what it hears there: a fresh real position
-     * (GPS / fused / network), cell and Wi-Fi scan, plus passive GNSS indoor/outdoor reception
+     * (GPS / fused / network), cell and Wi-Fi scan, plus a bounded GNSS indoor/outdoor reception
      * profile. Loading the record later puts all signals back together so they agree.
      */
     fun captureEnvironment(
@@ -977,7 +982,8 @@ class Geoshift private constructor(context: Context) {
             autoCaptured = false,
         )
         store.environments.put(record)
-        val gnssNote = gnss?.let { " · 卫星 ${it.scene.label}（${it.visibleSatellites} 颗）" }.orEmpty()
+        val gnssNote = gnss?.let { " · 卫星 ${it.scene.label}（${it.visibleSatellites} 颗）" }
+            ?: " · 未获取卫星数据，请检查 GPS 和精确位置权限并在开阔处重试"
         return "环境已记录：$finalName · 基站 ${cells.size} 个 · Wi-Fi ${wifi.size} 个$gnssNote，可在「收藏 · 环境」查看"
     }
 
@@ -1427,6 +1433,12 @@ class Geoshift private constructor(context: Context) {
         (runCatching { app.contentResolver.openOutputStream(uri, "wt") }.getOrNull() ?: app.contentResolver.openOutputStream(uri))
             ?: fail("无法写入文件。")
 
+    fun exportEnvironmentsTo(uri: Uri, ids: Set<String>) {
+        val bytes = Backup.exportEnvironments(store.environments.items.value, ids).toByteArray()
+        if (bytes.size > 4 * 1024 * 1024) fail("选中数据超过 4 MB，请分批导出以便导入。")
+        openTruncatedOutput(uri).use { it.write(bytes) }
+    }
+
     fun exportTo(uri: Uri) {
         val text = Backup.export(store)
         openTruncatedOutput(uri).use { it.write(text.toByteArray()) }
@@ -1535,15 +1547,9 @@ class Geoshift private constructor(context: Context) {
 
         val CARRIERS = listOf(Triple("中国移动", "460", "00"), Triple("中国联通", "460", "01"), Triple("中国电信", "460", "11"), Triple("中国广电", "460", "15"))
 
-        fun carrier(mcc: String, mnc: String): String = when {
-            mcc.isBlank() || mnc.isBlank() -> "未知运营商"
-            mcc != "460" -> "MCC $mcc / MNC $mnc"
-            mnc in listOf("00", "02", "04", "07", "08") -> "中国移动"
-            mnc in listOf("01", "06", "09") -> "中国联通"
-            mnc in listOf("03", "05", "11") -> "中国电信"
-            mnc == "15" -> "中国广电"
-            else -> "未知运营商"
-        }
+        fun carrier(mcc: String, mnc: String): String =
+            carrierName(mcc, mnc) ?:
+                if (mcc.isNotBlank() && mnc.isNotBlank() && mcc != "460") "MCC $mcc / MNC $mnc" else "未知运营商"
 
         val VERSION: String get() = BuildConfig.VERSION_NAME
 
