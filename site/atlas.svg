@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 660">
+<defs>
+ <pattern id="block" width="157" height="118" patternUnits="userSpaceOnUse">
+  <path fill="#191f34" d="M0 0h157v118H0z"/>
+  <path stroke="#2b344e" stroke-width="2" fill="none" d="M0 2h157M3 0v118M63 0v118M0 79h157M112 2v77M63 37h94M33 2v76M3 51h60M93 79v39"/>
+  <path fill="#212943" d="M8 7h20v39H8zM38 6h21v12H38zM38 23h21v23H38zM68 7h38v25H68zM117 7h34v25h-34zM69 43h38v31H69zM8 85h38v27H8zM51 85h37v26H51zM99 85h51v26H99z"/>
+ </pattern>
+ <pattern id="grid" width="314" height="236" patternUnits="userSpaceOnUse">
+  <rect width="314" height="236" fill="url(#block)"/>
+  <path d="M3 0v236M0 2h314M0 120h314M160 0v236" stroke="#394361" stroke-width="4"/>
+  <path fill="#1c393e" d="M68 7h84v67H68zM165 125h54v68h-54z"/>
+ </pattern>
+ <path id="river" d="M510 -85C504 58 747 68 726 202S503 335 535 444 688 542 656 737"/>
+ <path id="avenue" d="M-50 415Q177 424 264 331L515 62Q562 13 707 -12M-80 622L773 335Q820 321 883 346M301 -65L561 719M197 -30L395 690M26 40L189 753M24 205L830 -64M358 746L774 52M19 672L870 385"/>
+</defs>
+<g transform="rotate(-18 420 330)">
+ <rect x="-200" y="-300" width="1300" height="1300" fill="url(#grid)"/>
+ <path d="M503 123h122v108H503zM170 246h125v98H170zM319 479h140v103H319z" fill="#1d4043"/>
+ <path d="M524 127l59 52-45 50M583 179l35-39M349 481l55 98M328 561l128-57" stroke="#325457" fill="none" stroke-width="3"/>
+</g>
+<g fill="none">
+ <use href="#river" stroke="#425684" stroke-width="100"/>
+ <use href="#river" stroke="#132b51" stroke-width="92"/>
+ <use href="#river" stroke="#18345f" stroke-width="72"/>
+ <use href="#avenue" stroke="#141a30" stroke-width="12"/>
+ <use href="#avenue" stroke="#414966" stroke-width="6"/>
+ <use href="#avenue" stroke="#566080" stroke-width="1"/>
+</g>
+</svg>
