@@ -76,7 +76,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -121,8 +120,6 @@ import app.geoshift.ui.components.formatDistance
 import app.geoshift.ui.components.formatNumber
 import app.geoshift.ui.components.formatTime
 import app.geoshift.ui.theme.Danger
-import app.geoshift.ui.theme.LiveEnd
-import app.geoshift.ui.theme.LiveStart
 import app.geoshift.ui.theme.Warning
 import app.geoshift.ui.theme.palette
 import kotlinx.coroutines.Dispatchers
@@ -216,12 +213,10 @@ fun MockScreen(
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ToggleTile(Icons.Rounded.LocationOn, "单点定位",
-                    if (r.enabled && !r.routeMode) "固定在模拟位置" else "点击开启", r.enabled && !r.routeMode, Modifier.weight(1f),
-                    accentColor = palette.blue) {
+                    if (r.enabled && !r.routeMode) "定点模拟中" else "点击开启", r.enabled && !r.routeMode, Modifier.weight(1f)) {
                     if (r.enabled && !r.routeMode) vm.run(stopToastMessage(r)) { stop() } else vm.run("模拟定位已开启") { startPoint() }
                 }
-                ToggleTile(Icons.Rounded.SportsEsports, "摇杆", if (r.joystick) "悬浮窗已显示（可拖动）" else "推杆移动 · 可自由拖动", r.joystick, Modifier.weight(1f),
-                    accentColor = palette.pink) {
+                ToggleTile(Icons.Rounded.SportsEsports, "摇杆", if (r.joystick) "悬浮窗开启" else "推杆移动", r.joystick, Modifier.weight(1f)) {
                     vm.run(if (r.joystick) "摇杆悬浮窗已关闭" else "摇杆服务已启动") { joystick(!r.joystick) }
                 }
             }
@@ -233,20 +228,20 @@ fun MockScreen(
                     when {
                         r.wifiEnabled && wifiCount > 1 -> "$wifiCount 个热点"
                         r.wifiEnabled -> r.wifi?.ssid?.ifBlank { "隐藏网络" } ?: "已开启"
-                        wifiCount > 0 -> "已关闭（$wifiCount 个）"
+                        wifiCount > 0 -> "$wifiCount 个 · 关"
                         else -> "未设置"
                     },
-                    r.wifiEnabled, Modifier.weight(1f), hasSubpage = true, accentColor = palette.teal, onClick = onOpenWifi,
+                    r.wifiEnabled, Modifier.weight(1f), hasSubpage = true, onClick = onOpenWifi,
                 )
                 ToggleTile(
                     Icons.Rounded.CellTower,
                     "基站",
                     when {
-                        r.cellEnabled -> "${r.cells.size.coerceAtLeast(1)} 个小区"
-                        r.cells.isNotEmpty() -> "已关闭（${r.cells.size} 个）"
+                        r.cellEnabled -> "${r.cells.count { it.registered }} 主 · ${r.cells.count { !it.registered }} 邻"
+                        r.cells.isNotEmpty() -> "${r.cells.size} 个 · 关"
                         else -> "未设置"
                     },
-                    r.cellEnabled, Modifier.weight(1f), hasSubpage = true, accentColor = palette.purple, onClick = onOpenCell,
+                    r.cellEnabled, Modifier.weight(1f), hasSubpage = true, onClick = onOpenCell,
                 )
             }
             val gnssProfile = r.gnssProfile.takeIf { r.enabled }
@@ -258,7 +253,7 @@ fun MockScreen(
                         s.settings.gnss -> "${s.settings.satellites} 颗卫星"
                         else -> "点击开启"
                     },
-                    s.settings.gnss || gnssProfile != null, Modifier.weight(1f), enabled = s.caps.gnssSimulation, accentColor = palette.green) {
+                    s.settings.gnss || gnssProfile != null, Modifier.weight(1f), enabled = s.caps.gnssSimulation) {
                     if (gnssProfile != null && !s.settings.gnss) {
                         vm.run("已取消环境卫星特征") { setGnss(false, s.settings.satellites) }
                     } else {
@@ -266,8 +261,8 @@ fun MockScreen(
                         vm.run(if (on) "卫星模拟已开启" else "卫星模拟已关闭") { setGnss(on, s.settings.satellites) }
                     }
                 }
-                ToggleTile(Icons.Rounded.Radar, "记录环境", "保存定位、基站、Wi-Fi 与卫星特征",
-                    false, Modifier.weight(1f), accentColor = palette.orange) {
+                ToggleTile(Icons.Rounded.Radar, "记录环境", "采集并保存",
+                    false, Modifier.weight(1f)) {
                     if (r.enabled || r.wifiEnabled || r.cellEnabled || s.settings.gnss || r.autoCapture) {
                         vm.toast("请先停止当前模拟或自动采集，再手动记录环境")
                     } else {
@@ -279,7 +274,7 @@ fun MockScreen(
 
         SectionTitle("环境自动采集")
         SettingGroup {
-            val autoSavedCount = s.environments.count { it.autoCaptured }
+            val autoSavedCount = remember(s.environments) { s.environments.count { it.autoCaptured } }
             val autoSubtitle = if (r.autoCapture) {
                 val lastNote = if (r.autoCaptureLastAt > 0L) " · 上次 ${formatTime(r.autoCaptureLastAt, "HH:mm:ss")}" else ""
                 "移动采集中 · 本次已录 ${r.autoCaptureCount} 条$lastNote"
@@ -300,6 +295,11 @@ fun MockScreen(
                 icon = Icons.Rounded.Tune,
                 value = "设置",
                 onClick = { autoCaptureDialog = true },
+            )
+            LinearProgressIndicator(
+                progress = { (autoSavedCount.toFloat() / s.settings.autoCaptureMaxRecords.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().padding(start = 60.dp, end = 16.dp, bottom = 16.dp).clip(CircleShape),
+                color = palette.blue, trackColor = palette.fill, drawStopIndicator = {},
             )
         }
 
@@ -501,7 +501,7 @@ private fun CaptureEnvironmentDialog(
 }
 
 @Composable
-private fun AutoCaptureConfigDialog(
+internal fun AutoCaptureConfigDialog(
     s: AppState,
     vm: AppViewModel,
     onDismiss: () -> Unit,
@@ -706,21 +706,19 @@ private fun bearingDirection(bearing: Double): String {
     return directions[octant]
 }
 
-/** Big status panel: green gradient while simulating, a quiet card otherwise. */
+/** Primary simulation controls and live session information. */
 @Composable
 private fun StatusHero(s: AppState, address: String, onToggle: () -> Unit, onPause: () -> Unit, onCopyCoord: () -> Unit) {
     val r = s.runtime
     val on = r.enabled
     val haptic = LocalHapticFeedback.current
     val shape = MaterialTheme.shapes.large
-    val background = if (on) Brush.linearGradient(listOf(LiveStart, LiveEnd))
-    else Brush.linearGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surface))
-    val fg = if (on) Color.White else MaterialTheme.colorScheme.onSurface
-    val sub = if (on) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val fg = MaterialTheme.colorScheme.onSurface
+    val sub = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape)
-            .let { if (!on) it.border(BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)), shape) else it }
-            .background(background).padding(20.dp),
+            .background(MaterialTheme.colorScheme.surface)
+            .border(.7.dp, if (on) palette.green.copy(alpha = .28f) else palette.separator, shape).padding(18.dp),
     ) {
         val statusLabel = when {
             on && r.routeFinished -> "路线已走完"
@@ -730,46 +728,22 @@ private fun StatusHero(s: AppState, address: String, onToggle: () -> Unit, onPau
             r.error.isNotEmpty() -> "模拟启动失败"
             else -> "未在模拟"
         }
-        if (on) {
-            Row(
-                Modifier
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.20f))
-                    .border(0.6.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White))
-                Text(statusLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
-            }
-        } else {
-            StatusPill(
-                text = statusLabel,
-                tone = if (r.error.isNotEmpty()) StatusTone.Error else StatusTone.Muted,
-            )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            StatusPill(statusLabel, tone = when {
+                r.error.isNotEmpty() -> StatusTone.Error
+                on -> StatusTone.Live
+                else -> StatusTone.Muted
+            })
+            if (on) app.geoshift.ui.components.SessionClock(r.simulationStartedAt)
         }
-        Spacer(Modifier.size(14.dp))
-        Text("模拟位置", style = MaterialTheme.typography.labelMedium, color = sub)
-        if (s.positionName.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Bookmark, null, Modifier.size(20.dp), tint = fg)
-                Spacer(Modifier.width(6.dp))
-                Text(s.positionName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = fg,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        CoordinateRow(
-            lat = r.position.lat,
-            lon = r.position.lon,
-            style = MaterialTheme.typography.titleLarge,
-            color = fg,
-            onCopied = onCopyCoord,
-        )
-        if (address.isNotEmpty() && address != s.positionName && (!on || !r.routeMode)) {
-            Spacer(Modifier.size(2.dp))
+        Spacer(Modifier.size(12.dp))
+        val headline = s.positionName.ifBlank { if (r.routeMode) r.routeName else address }
+        Text(headline.ifBlank { if (r.positionSet || on) "模拟位置" else "尚未选点" },
+            style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        CoordinateRow(r.position.lat, r.position.lon, style = MaterialTheme.typography.bodyMedium, color = sub, onCopied = onCopyCoord)
+        if (address.isNotBlank() && headline != address && !r.routeMode)
             Text(address, style = MaterialTheme.typography.bodySmall, color = sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        if (on || r.wifiEnabled || r.cellEnabled || s.settings.gnss) app.geoshift.ui.components.SignalSummary(s)
         val fixedBearing = s.settings.fixedBearing
         if (on && (fixedBearing != null || r.routeMode || r.speed > 0.05)) {
             val bearing = fixedBearing?.toDouble() ?: r.bearing
@@ -810,7 +784,7 @@ private fun StatusHero(s: AppState, address: String, onToggle: () -> Unit, onPau
             }
             Spacer(Modifier.size(6.dp))
             LinearProgressIndicator(progress = { r.progress.toFloat() }, modifier = Modifier.fillMaxWidth().clip(CircleShape),
-                color = Color.White, trackColor = Color.White.copy(alpha = 0.3f), drawStopIndicator = {})
+                color = palette.green, trackColor = palette.fill, drawStopIndicator = {})
         }
         if (r.error.isNotEmpty() && !on) {
             Spacer(Modifier.size(6.dp))
@@ -825,7 +799,7 @@ private fun StatusHero(s: AppState, address: String, onToggle: () -> Unit, onPau
                         onPause()
                     },
                     modifier = Modifier.weight(1f), shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.22f), contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.fill, contentColor = fg),
                     contentPadding = PaddingValues(vertical = 13.dp),
                 ) {
                     Icon(when { r.routeFinished -> Icons.Rounded.Replay; r.paused -> Icons.Rounded.PlayArrow; else -> Icons.Rounded.Pause }, null, Modifier.size(20.dp))
@@ -838,7 +812,7 @@ private fun StatusHero(s: AppState, address: String, onToggle: () -> Unit, onPau
                     onToggle()
                 },
                 modifier = Modifier.weight(1f), shape = CircleShape,
-                colors = if (on) ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Danger) else ButtonDefaults.buttonColors(),
+                colors = if (on) ButtonDefaults.buttonColors(containerColor = palette.red.copy(alpha = .10f), contentColor = palette.red) else ButtonDefaults.buttonColors(),
                 contentPadding = PaddingValues(vertical = 13.dp),
             ) {
                 Icon(if (on) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
@@ -976,6 +950,7 @@ private fun Diagnostics(
     }
     val errors = rows.count { it.status.isError }
     val working = rows.count { it.status.isHealthy }
+    LaunchedEffect(errors) { if (errors > 0 && !expanded) onToggle() }
     SettingGroup {
         SettingRow("系统定位诊断",
             if (errors > 0) "$errors 项出现错误" else "$working / ${rows.size} 项已安装或命中",

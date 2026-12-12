@@ -208,6 +208,8 @@ fun VectorMap(
     AndroidView(factory = { view }, modifier = modifier) {
         layers.markers(virtual, simulating, real, selected)
     }
+    if (simulating && virtual != null && visible && !lowPerformanceMode) LocationPulse { layers.liveCenter() }
+    PinEntrance(selected, visible && !lowPerformanceMode, layers::pinHeight)
 }
 
 private fun styleSpecFor(online: Boolean, dark: Boolean, source: MapSource): StyleSpec = when {
@@ -412,6 +414,9 @@ private class VectorLayers(
     private var routePoints: List<LatLon> = emptyList()
     private var editing = false
     private var anchors: List<LatLon> = emptyList()
+    private var clusterZoom = -1
+    private val clusterTargets = mutableMapOf<String, LatLon>()
+    private val badgeIds = mutableSetOf<Int>()
     private var envList: List<EnvironmentRecord> = emptyList()
     private var selectedEnvIds: Set<String> = emptySet()
 
@@ -433,6 +438,9 @@ private class VectorLayers(
                 camera.zoom = fromVectorZoom(p.zoom)
                 onBearingChanged(p.bearing)
             }
+            m.addOnCameraIdleListener {
+                if (!switching && envList.size >= 40 && clusterZoom != camera.zoom.toInt()) pushEnvironments()
+            }
             m.addOnMapClickListener { latLng ->
                 if (!editing && envList.isNotEmpty()) {
                     val pt = m.projection.toScreenLocation(latLng)
@@ -449,7 +457,9 @@ private class VectorLayers(
                         }?.getStringProperty("id")
                     }.getOrNull()
                     if (!hitId.isNullOrEmpty()) {
-                        onSelectEnvironment(hitId)
+                        val target = clusterTargets[hitId]
+                        if (target == null) onSelectEnvironment(hitId)
+                        else centerOn(target, (camera.zoom + 2).coerceAtMost(18.0), null, false)
                         return@addOnMapClickListener true
                     }
                 }
@@ -490,6 +500,18 @@ private class VectorLayers(
         }
     }
 
+    fun liveCenter(): androidx.compose.ui.geometry.Offset? {
+        if (destroyed || switching) return null
+        val point = virtual ?: return null
+        val pixel = map?.projection?.toScreenLocation(point.latLng()) ?: return null
+        return androidx.compose.ui.geometry.Offset(pixel.x, pixel.y)
+    }
+
+    fun pinHeight(fraction: Float) {
+        if (!destroyed) style?.getLayerAs<SymbolLayer>("gs-selected")?.setProperties(
+            PropertyFactory.iconOffset(arrayOf(0f, -14f * fraction)))
+    }
+
     fun centerOn(target: LatLon, zoom: Double, bearing: Double?, animate: Boolean) {
         val m = map ?: return
         val currentBearing = m.cameraPosition.bearing
@@ -525,6 +547,7 @@ private class VectorLayers(
         style.addImage(IMG_ACTIVE, activeIcon)
         style.addImage(IMG_PIN, pinIcon)
         style.addImage(IMG_REAL, realIcon)
+        badgeIds.clear()
         style.addImage(IMG_ENV_MANUAL, envManualIcon)
         style.addImage(IMG_ENV_AUTO, envAutoIcon)
         style.addImage(IMG_ENV_MANUAL_SEL, envManualSelIcon)
@@ -561,9 +584,19 @@ private class VectorLayers(
     }
 
     private fun pushEnvironments() {
-        val features = envList.map { env ->
+        val loaded = style ?: return
+        clusterZoom = camera.zoom.toInt()
+        clusterTargets.clear()
+        val features = captureMarkers(envList, selectedEnvIds, clusterZoom).map { (env, count) ->
             val sel = env.id in selectedEnvIds
             val icon = when {
+                count > 1 -> {
+                    clusterTargets[env.id] = env.position
+                    val n = count.coerceAtMost(100)
+                    val key = "gs-group-$n"
+                    if (badgeIds.add(n)) loaded.addImage(key, clusterBadge(density, n))
+                    key
+                }
                 env.autoCaptured && sel -> IMG_ENV_AUTO_SEL
                 env.autoCaptured -> IMG_ENV_AUTO
                 sel -> IMG_ENV_MANUAL_SEL

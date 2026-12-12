@@ -39,33 +39,30 @@ class Palette(
 )
 
 private val LightPalette = Palette(
-    blue = Color(0xFF5B67EA), green = Color(0xFF00C897), red = Color(0xFFFF5252), orange = Color(0xFFFF9F43),
+    blue = Color(0xFF5367E8), green = Color(0xFF008F70), red = Color(0xFFD93645), orange = Color(0xFFFF9F43),
     yellow = Color(0xFFFFD166), teal = Color(0xFF06D6A0), indigo = Color(0xFF6C5CE7), purple = Color(0xFFA29BFE),
     pink = Color(0xFFFF6584), gray = Color(0xFF8C8CA1),
-    separator = Color(0x1F5B67EA), fill = Color(0x126C5CE7),
-    glass = Color(0xFFFFFFFF), glassEdge = Color(0x141E1F29), dark = false,
+    separator = Color(0xFFE8EAF0), fill = Color(0x0D283B63),
+    glass = Color(0xFFFFFFFF), glassEdge = Color(0x1417191F), dark = false,
 )
 
 private val DarkPalette = Palette(
-    blue = Color(0xFF7C88FF), green = Color(0xFF26E7A6), red = Color(0xFFFF6B6B), orange = Color(0xFFFFA94D),
+    blue = Color(0xFF8999FF), green = Color(0xFF36D6A4), red = Color(0xFFFF747C), orange = Color(0xFFFFA94D),
     yellow = Color(0xFFFFE066), teal = Color(0xFF38D9A9), indigo = Color(0xFF9775FA), purple = Color(0xFFB197FC),
     pink = Color(0xFFFF8787), gray = Color(0xFFA6A7B5),
-    separator = Color(0x33A29BFE), fill = Color(0x2E7C88FF),
-    glass = Color(0xFF232136), glassEdge = Color(0x1AFFFFFF), dark = true,
+    separator = Color(0xFF2C3038), fill = Color(0x1A8999FF),
+    glass = Color(0xFF1B1D22), glassEdge = Color(0x1AFFFFFF), dark = true,
 )
 
 val LocalPalette = staticCompositionLocalOf { LightPalette }
 
 /** Brand / action colour (Energetic Periwinkle). */
-val Indigo = Color(0xFF5B67EA)
+val Indigo = Color(0xFF5367E8)
 /** "Simulating" green: vibrant fresh mint green. */
-val Success = Color(0xFF00C897)
+val Success = Color(0xFF008F70)
 val Warning = Color(0xFFFF9F43)
-val Danger = Color(0xFFFF5252)
+val Danger = Color(0xFFD93645)
 
-/** Running-state gradient (status card): Fresh Mint to Ocean Cyan. */
-val LiveStart = Color(0xFF00D2A0)
-val LiveEnd = Color(0xFF05B6D4)
 
 private val Light = lightColorScheme(
     primary = LightPalette.blue,
@@ -79,68 +76,68 @@ private val Light = lightColorScheme(
     onTertiary = Color.White,
     tertiaryContainer = Color(0xFFE2F9F3),
     onTertiaryContainer = Color(0xFF005B44),
-    background = Color(0xFFF7F8FC),
-    onBackground = Color(0xFF1E1F29),
+    background = Color(0xFFF5F6F8),
+    onBackground = Color(0xFF17191F),
     surface = Color.White,
-    onSurface = Color(0xFF1E1F29),
+    onSurface = Color(0xFF17191F),
     surfaceVariant = Color(0xFFF0F2FA),
-    onSurfaceVariant = Color(0xFF787A91),
+    onSurfaceVariant = Color(0xFF646C7A),
     surfaceContainerLowest = Color.White,
     surfaceContainerLow = Color.White,
-    surfaceContainer = Color(0xFFF7F8FC),
+    surfaceContainer = Color(0xFFF5F6F8),
     surfaceContainerHigh = Color(0xFFEFF1F8),
     surfaceContainerHighest = Color(0xFFE5E8F3),
     outline = Color(0xFFC7CBDD),
-    outlineVariant = Color(0xFFE4E7F2),
+    outlineVariant = Color(0xFFE8EAF0),
     error = LightPalette.red,
 )
 
 private val Dark = darkColorScheme(
     primary = DarkPalette.blue,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF28264A),
+    onPrimary = Color(0xFF101634),
+    primaryContainer = Color(0xFF252F53),
     onPrimaryContainer = Color(0xFFD8DCFF),
     secondary = Color(0xFFA6A7B5),
-    secondaryContainer = Color(0xFF262438),
+    secondaryContainer = Color(0xFF262A33),
     onSecondaryContainer = Color(0xFFEDEDF5),
     tertiary = DarkPalette.green,
     onTertiary = Color.Black,
     tertiaryContainer = Color(0xFF0E382D),
     onTertiaryContainer = Color(0xFFB8F3E2),
-    background = Color(0xFF12111D),
+    background = Color(0xFF101114),
     onBackground = Color.White,
-    surface = Color(0xFF1D1B2D),
+    surface = Color(0xFF1B1D22),
     onSurface = Color.White,
-    surfaceVariant = Color(0xFF26233B),
-    onSurfaceVariant = Color(0xFFA7A8BA),
-    surfaceContainerLowest = Color(0xFF100F1A),
-    surfaceContainerLow = Color(0xFF181626),
-    surfaceContainer = Color(0xFF1D1B2D),
-    surfaceContainerHigh = Color(0xFF27243C),
-    surfaceContainerHighest = Color(0xFF353150),
-    outline = Color(0xFF5A567D),
-    outlineVariant = Color(0xFF36334D),
+    surfaceVariant = Color(0xFF24262D),
+    onSurfaceVariant = Color(0xFFA1A7B3),
+    surfaceContainerLowest = Color(0xFF0D0E11),
+    surfaceContainerLow = Color(0xFF1B1D22),
+    surfaceContainer = Color(0xFF1B1D22),
+    surfaceContainerHigh = Color(0xFF262931),
+    surfaceContainerHighest = Color(0xFF30343D),
+    outline = Color(0xFF606674),
+    outlineVariant = Color(0xFF2C3038),
     error = DarkPalette.red,
 )
 
-/** Interactive elements are pills (CircleShape); cards 16, bottom sheets 28 (DESIGN.md §3). */
+/** Interactive elements are pills (CircleShape); cards 18, bottom sheets 24 (DESIGN.md §3). */
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(24.dp),
 )
 
-/** iOS text styles: Large Title 34, Title 28/22/20, Headline 17 semibold, Body 17, Subhead 15, Footnote 13, Caption 12. */
+/** iOS text styles: Large Title 30, Title 28/22/20, Headline 17 semibold, Body 17, Subhead 15, Footnote 13, Caption 12. */
 private val AppType = Typography().let { t ->
     fun s(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, track: Double = 0.0) =
         TextStyle(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = track.sp)
     t.copy(
-        displaySmall = s(34, 41, FontWeight.Bold, 0.4),
-        headlineLarge = s(34, 41, FontWeight.Bold, 0.4),
+        displaySmall = s(30, 37, FontWeight.Bold, 0.4),
+        headlineLarge = s(30, 37, FontWeight.Bold, 0.4),
         headlineMedium = s(28, 34, FontWeight.Bold, 0.36),
-        headlineSmall = s(34, 41, FontWeight.Bold, 0.37),
+        headlineSmall = s(30, 37, FontWeight.Bold, 0.37),
         titleLarge = s(22, 28, FontWeight.Bold, 0.35),
         titleMedium = s(17, 22, FontWeight.SemiBold, -0.41),
         titleSmall = s(15, 20, FontWeight.SemiBold, -0.24),
@@ -149,7 +146,7 @@ private val AppType = Typography().let { t ->
         bodySmall = s(13, 18, track = -0.08),
         labelLarge = s(15, 20, FontWeight.SemiBold, -0.24),
         labelMedium = s(13, 18, FontWeight.Normal, -0.08),
-        labelSmall = s(11, 13, FontWeight.Medium, 0.07),
+        labelSmall = s(12, 16, FontWeight.Medium, 0.07),
     )
 }
 

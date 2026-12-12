@@ -4,6 +4,7 @@ import android.os.Build
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -157,190 +158,237 @@ fun SettingsScreen(
     fun set(message: String? = "设置已应用", change: (Settings) -> Settings) =
         vm.run(message) { updateSettings(change) }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(bottom = contentPadding.calculateBottomPadding() + 24.dp),
-    ) {
-        PageHeader("设置")
-
-        SectionTitle("模拟方式")
-        SettingGroup {
-            SettingRow("模拟类型", if (st.xposed) "系统级，无需选择模拟位置应用" else "系统会保留模拟标记",
-                icon = Icons.Rounded.Tune, value = if (st.xposed) "Xposed" else "标准", onClick = { choice = "backend" })
-            RowDivider()
-            SettingRow("模拟范围", when {
-                !st.xposed -> "仅 Xposed 模式可用"
-                st.onlySelected -> "仅对已选应用启用模拟"
-                else -> "模拟会影响所有应用，包括导航"
-            },
-                icon = Icons.Rounded.Apps, enabled = st.xposed,
-                value = if (st.onlySelected) "${st.packages.size} 个应用" else "所有应用",
-                onClick = { if (st.xposed) appScope = true })
-            RowDivider()
-            SettingRow("权限与模块", when {
-                    s.caps.hookActive -> "系统模块运行中 · ${s.caps.framework?.name.orEmpty()}"
-                    s.caps.framework != null -> "框架已连接，系统模块未运行（需重启）"
-                    st.xposed -> "未连接到 Xposed 框架"
-                    else -> "授权与模拟位置应用状态"
-                },
-                icon = Icons.Rounded.VerifiedUser, onClick = onOpenSetup)
-        }
-
-        SectionTitle("定位参数")
-        SettingGroup {
-            SettingRow("移动模式", "路线与摇杆的基础速度", icon = Icons.AutoMirrored.Rounded.DirectionsWalk, value = st.speedLabel, onClick = { choice = "speedMode" })
-            RowDivider()
-            SettingRow("速度倍率", null, icon = Icons.Rounded.Speed, value = "×${formatNumber(st.speedMultiplier)}",
-                onClick = { number = NUMBER_SETTINGS["speedMultiplier"] })
-            RowDivider()
-            SettingRow("位置精度", null, icon = Icons.Rounded.GpsFixed, value = "${formatNumber(st.accuracy)} 米",
-                onClick = { number = NUMBER_SETTINGS["accuracy"] })
-            RowDivider()
-            SettingRow(
-                title = "海拔高度",
-                subtitle = if (st.autoAltitude) "按位置自动估算并随机微调（手动指定优先）" else "已手动指定，优先于位置自动海拔",
-                icon = Icons.Rounded.Terrain,
-                value = if (st.autoAltitude) {
-                    if (s.runtime.positionSet) "自动 · 约 ${s.displayAltitudeMsl.roundToInt()} 米" else "自动"
-                } else {
-                    "${formatNumber(st.altitude)} 米"
-                },
-                onClick = { altitudeDialog = true },
-            )
-            RowDivider()
-            SettingRow("随机抖动", "平滑随机漂移，额外偏移不超过 1 米", icon = Icons.Rounded.Shuffle, checked = st.jitter,
-                onCheckedChange = { on -> set(if (on) "位置随机抖动已开启" else "位置随机抖动已关闭") { it.copy(jitter = on) } })
-        }
-
-        SectionTitle("摇杆")
-        SettingGroup {
-            SettingRow(
-                title = "方向自动锁定",
-                subtitle = "持续向同一方向推杆 ${st.joystickLockSeconds} 秒后自动锁定方向，松手保持移动",
-                icon = Icons.Rounded.Lock,
-                checked = st.joystickAutoLock,
-                onCheckedChange = { on -> set(if (on) "摇杆方向自动锁定已开启" else "摇杆方向自动锁定已关闭") { it.copy(joystickAutoLock = on) } },
-            )
-            RowDivider()
-            SettingRow(
-                title = "自动锁定时间",
-                subtitle = "保持同方向推动多久后自动锁定",
-                icon = Icons.Rounded.Timer,
-                value = "${st.joystickLockSeconds} 秒",
-                enabled = st.joystickAutoLock,
-                onClick = { number = NUMBER_SETTINGS["joystickLockSeconds"] },
-            )
-        }
-
-        SectionTitle("隐私保护")
-        SettingGroup {
-            SettingRow("隐藏真实信号", "模拟时应用只看到预设的 Wi-Fi、基站和模拟卫星，扫描不到蓝牙设备，防止用真实信号反查位置",
-                icon = Icons.Rounded.PrivacyTip, checked = st.hideEnvironment, enabled = st.xposed,
-                onCheckedChange = { on ->
-                    set(if (on) "已开启环境伪装，模拟时生效" else "已关闭环境伪装，应用可能用真实 Wi-Fi / 基站 / 蓝牙算出真实位置") { it.copy(hideEnvironment = on) }
-                })
-        }
-
-        SectionTitle("地图与外观")
-        SettingGroup {
-            SettingRow("地图图层", null, icon = Icons.Rounded.Layers, value = st.mapSource.label, onClick = { choice = "mapSource" })
-            RowDivider()
-            SettingRow("高德 Key", "可选，填写后使用高德官方地图、搜索和路线", icon = Icons.Rounded.Key,
-                value = if (s.sdkKeyConfigured) "已设置" else "未设置", onClick = onOpenAmapKey)
-            RowDivider()
-            SettingRow("外观", null, icon = Icons.Rounded.Palette,
-                value = st.theme.label, onClick = { choice = "theme" })
-            RowDivider()
-            SettingRow("低性能模式", "减少动画、地图刷新和传感器使用", icon = Icons.Rounded.BatterySaver,
-                checked = st.lowPerformanceMode, onCheckedChange = { on -> set(null) { it.copy(lowPerformanceMode = on) } })
-            RowDivider()
-            SettingRow("底栏玻璃效果", if (st.lowPerformanceMode) "低性能模式使用纯色底栏" else "关闭后使用纯色底栏，减少渲染开销",
-                icon = Icons.Rounded.BlurOn, checked = st.tabBarGlassEnabled, enabled = !st.lowPerformanceMode,
-                onCheckedChange = { on -> set(null) { it.copy(tabBarGlass = on) } })
-            RowDivider()
-            SettingRow("震动反馈", if (st.lowPerformanceMode) "低性能模式下暂停震动" else "按键、开关与摇杆操作的触感震动",
-                icon = Icons.Rounded.Vibration, checked = st.hapticsEnabled, enabled = !st.lowPerformanceMode,
-                onCheckedChange = { on -> set(if (on) "震动反馈已开启" else "震动反馈已关闭") { it.copy(haptics = on) } })
-        }
-
-        SectionTitle("高级设置")
-        SettingGroup {
-            SettingRow("位置上报策略", "间隔 ${st.interval} 毫秒 · 持续上报${if (st.keepReporting) "开" else "关"} · 二次上报${if (st.doubleReport) "开" else "关"}", icon = Icons.Rounded.Build,
-                value = if (advanced) "收起" else "展开", onClick = { advanced = !advanced })
-            AnimatedVisibility(advanced) {
-                Column {
+    var category by rememberSaveable { mutableStateOf<String?>(null) }
+    var capture by remember { mutableStateOf(false) }
+    val homeScroll = rememberScrollState()
+    androidx.activity.compose.BackHandler(enabled = category != null) { category = null }
+    if (capture) app.geoshift.ui.mock.AutoCaptureConfigDialog(s, vm) { capture = false }
+    val title = category
+    androidx.compose.runtime.key(title) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(if (title == null) homeScroll else rememberScrollState())
+                .padding(bottom = contentPadding.calculateBottomPadding() + 24.dp),
+        ) {
+            if (title == null) {
+                PageHeader("设置")
+                SectionTitle("模拟与显示")
+                SettingGroup {
+                    SettingRow("模拟设置", "方式、范围与精度", Icons.Rounded.Tune,
+                        value = if (st.xposed) "Xposed" else "标准", onClick = { category = "模拟设置" })
                     RowDivider()
-                    SettingRow("上报间隔", null, icon = Icons.Rounded.Timer, value = "${st.interval} 毫秒",
-                        onClick = { number = NUMBER_SETTINGS["interval"] })
+                    SettingRow("地图与外观", "图层、Key 与主题", Icons.Rounded.Palette,
+                        value = st.theme.label, onClick = { category = "地图与外观" })
                     RowDivider()
-                    SettingRow("持续上报", "标准模式：静止时也按间隔上报位置", icon = Icons.Rounded.Autorenew, checked = st.keepReporting,
-                        enabled = !st.xposed,
-                        onCheckedChange = { on -> set(if (on) "持续上报已开启" else "持续上报已关闭") { it.copy(keepReporting = on) } })
+                    SettingRow("摇杆", "方向锁定与操作偏好", Icons.Rounded.Timer, onClick = { category = "摇杆" })
+                }
+                SectionTitle("环境与数据")
+                SettingGroup {
+                    SettingRow("采集与存储", "已存 ${s.environments.size} 条", Icons.Rounded.Layers,
+                        value = "每 ${st.autoCaptureIntervalSec} 秒", onClick = { capture = true })
                     RowDivider()
-                    SettingRow("二次上报", "标准模式：每个位置上报两次", icon = Icons.Rounded.Repeat, checked = st.doubleReport,
-                        enabled = !st.xposed,
-                        onCheckedChange = { on -> set(if (on) "二次上报已开启" else "二次上报已关闭") { it.copy(doubleReport = on) } })
+                    SettingRow("备份与数据管理", "导入、导出与清理", Icons.Rounded.Download, onClick = { category = "数据管理" })
+                }
+                SectionTitle("系统")
+                SettingGroup {
+                    SettingRow("权限与模块", icon = Icons.Rounded.VerifiedUser,
+                        value = if (s.caps.hookActive) "模块运行中" else "检查", onClick = onOpenSetup)
+                    RowDivider()
+                    SettingRow("高级设置", "隐私保护与上报策略", Icons.Rounded.Build, onClick = { category = "高级设置" })
+                    RowDivider()
+                    SettingRow("诊断日志", icon = Icons.Rounded.ContentCopy, onClick = { category = "诊断日志" })
+                    RowDivider()
+                    SettingRow("关于 Geoshift", icon = Icons.Rounded.Info, value = s.version, onClick = { category = "关于" })
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { category = null }) { Text("‹  设置") }
+                    Text(title, style = MaterialTheme.typography.titleLarge)
+                }
+                when (title) {
+                    "模拟设置" -> {
+                        SectionTitle("模拟方式")
+                        SettingGroup {
+                            SettingRow("模拟类型", if (st.xposed) "系统级，无需选择模拟位置应用" else "系统会保留模拟标记",
+                                icon = Icons.Rounded.Tune, value = if (st.xposed) "Xposed" else "标准", onClick = { choice = "backend" })
+                            RowDivider()
+                            SettingRow("模拟范围", when {
+                                !st.xposed -> "仅 Xposed 模式可用"
+                                st.onlySelected -> "仅对已选应用启用模拟"
+                                else -> "模拟会影响所有应用，包括导航"
+                            },
+                                icon = Icons.Rounded.Apps, enabled = st.xposed,
+                                value = if (st.onlySelected) "${st.packages.size} 个应用" else "所有应用",
+                                onClick = { if (st.xposed) appScope = true })
+                            RowDivider()
+                            SettingRow("权限与模块", when {
+                                    s.caps.hookActive -> "系统模块运行中 · ${s.caps.framework?.name.orEmpty()}"
+                                    s.caps.framework != null -> "框架已连接，系统模块未运行（需重启）"
+                                    st.xposed -> "未连接到 Xposed 框架"
+                                    else -> "授权与模拟位置应用状态"
+                                },
+                                icon = Icons.Rounded.VerifiedUser, onClick = onOpenSetup)
+                        }
+                        SectionTitle("定位参数")
+                        SettingGroup {
+                            SettingRow("移动模式", "路线与摇杆的基础速度", icon = Icons.AutoMirrored.Rounded.DirectionsWalk, value = st.speedLabel, onClick = { choice = "speedMode" })
+                            RowDivider()
+                            SettingRow("速度倍率", null, icon = Icons.Rounded.Speed, value = "×${formatNumber(st.speedMultiplier)}",
+                                onClick = { number = NUMBER_SETTINGS["speedMultiplier"] })
+                            RowDivider()
+                            SettingRow("位置精度", null, icon = Icons.Rounded.GpsFixed, value = "${formatNumber(st.accuracy)} 米",
+                                onClick = { number = NUMBER_SETTINGS["accuracy"] })
+                            RowDivider()
+                            SettingRow(
+                                title = "海拔高度",
+                                subtitle = if (st.autoAltitude) "按位置自动估算并随机微调（手动指定优先）" else "已手动指定，优先于位置自动海拔",
+                                icon = Icons.Rounded.Terrain,
+                                value = if (st.autoAltitude) {
+                                    if (s.runtime.positionSet) "自动 · 约 ${s.displayAltitudeMsl.roundToInt()} 米" else "自动"
+                                } else {
+                                    "${formatNumber(st.altitude)} 米"
+                                },
+                                onClick = { altitudeDialog = true },
+                            )
+                            RowDivider()
+                            SettingRow("随机抖动", "平滑随机漂移，额外偏移不超过 1 米", icon = Icons.Rounded.Shuffle, checked = st.jitter,
+                                onCheckedChange = { on -> set(if (on) "位置随机抖动已开启" else "位置随机抖动已关闭") { it.copy(jitter = on) } })
+                        }
+                    }
+                    "摇杆" -> {
+                        SettingGroup {
+                            SettingRow(
+                                title = "方向自动锁定",
+                                subtitle = "持续向同一方向推杆 ${st.joystickLockSeconds} 秒后自动锁定方向，松手保持移动",
+                                icon = Icons.Rounded.Lock,
+                                checked = st.joystickAutoLock,
+                                onCheckedChange = { on -> set(if (on) "摇杆方向自动锁定已开启" else "摇杆方向自动锁定已关闭") { it.copy(joystickAutoLock = on) } },
+                            )
+                            RowDivider()
+                            SettingRow(
+                                title = "自动锁定时间",
+                                subtitle = "保持同方向推动多久后自动锁定",
+                                icon = Icons.Rounded.Timer,
+                                value = "${st.joystickLockSeconds} 秒",
+                                enabled = st.joystickAutoLock,
+                                onClick = { number = NUMBER_SETTINGS["joystickLockSeconds"] },
+                            )
+                        }
+                    }
+                    "高级设置" -> {
+                        SectionTitle("隐私保护")
+                        SettingGroup {
+                            SettingRow("隐藏真实信号", "模拟时应用只看到预设的 Wi-Fi、基站和模拟卫星，扫描不到蓝牙设备，防止用真实信号反查位置",
+                                icon = Icons.Rounded.PrivacyTip, checked = st.hideEnvironment, enabled = st.xposed,
+                                onCheckedChange = { on ->
+                                    set(if (on) "已开启环境伪装，模拟时生效" else "已关闭环境伪装，应用可能用真实 Wi-Fi / 基站 / 蓝牙算出真实位置") { it.copy(hideEnvironment = on) }
+                                })
+                        }
+                        SectionTitle("高级设置")
+                        SettingGroup {
+                            SettingRow("位置上报策略", "间隔 ${st.interval} 毫秒 · 持续上报${if (st.keepReporting) "开" else "关"} · 二次上报${if (st.doubleReport) "开" else "关"}", icon = Icons.Rounded.Build,
+                                value = if (advanced) "收起" else "展开", onClick = { advanced = !advanced })
+                            AnimatedVisibility(advanced) {
+                                Column {
+                                    RowDivider()
+                                    SettingRow("上报间隔", null, icon = Icons.Rounded.Timer, value = "${st.interval} 毫秒",
+                                        onClick = { number = NUMBER_SETTINGS["interval"] })
+                                    RowDivider()
+                                    SettingRow("持续上报", "标准模式：静止时也按间隔上报位置", icon = Icons.Rounded.Autorenew, checked = st.keepReporting,
+                                        enabled = !st.xposed,
+                                        onCheckedChange = { on -> set(if (on) "持续上报已开启" else "持续上报已关闭") { it.copy(keepReporting = on) } })
+                                    RowDivider()
+                                    SettingRow("二次上报", "标准模式：每个位置上报两次", icon = Icons.Rounded.Repeat, checked = st.doubleReport,
+                                        enabled = !st.xposed,
+                                        onCheckedChange = { on -> set(if (on) "二次上报已开启" else "二次上报已关闭") { it.copy(doubleReport = on) } })
+                                }
+                            }
+                        }
+                    }
+                    "地图与外观" -> {
+                        SettingGroup {
+                            SettingRow("地图图层", null, icon = Icons.Rounded.Layers, value = st.mapSource.label, onClick = { choice = "mapSource" })
+                            RowDivider()
+                            SettingRow("高德 Key", "可选，填写后使用高德官方地图、搜索和路线", icon = Icons.Rounded.Key,
+                                value = if (s.sdkKeyConfigured) "已设置" else "未设置", onClick = onOpenAmapKey)
+                            RowDivider()
+                            SettingRow("外观", null, icon = Icons.Rounded.Palette,
+                                value = st.theme.label, onClick = { choice = "theme" })
+                            RowDivider()
+                            SettingRow("低性能模式", "减少动画、地图刷新和传感器使用", icon = Icons.Rounded.BatterySaver,
+                                checked = st.lowPerformanceMode, onCheckedChange = { on -> set(null) { it.copy(lowPerformanceMode = on) } })
+                            RowDivider()
+                            SettingRow("底栏玻璃效果", if (st.lowPerformanceMode) "低性能模式使用纯色底栏" else "关闭后使用纯色底栏，减少渲染开销",
+                                icon = Icons.Rounded.BlurOn, checked = st.tabBarGlassEnabled, enabled = !st.lowPerformanceMode,
+                                onCheckedChange = { on -> set(null) { it.copy(tabBarGlass = on) } })
+                            RowDivider()
+                            SettingRow("震动反馈", if (st.lowPerformanceMode) "低性能模式下暂停震动" else "按键、开关与摇杆操作的触感震动",
+                                icon = Icons.Rounded.Vibration, checked = st.hapticsEnabled, enabled = !st.lowPerformanceMode,
+                                onCheckedChange = { on -> set(if (on) "震动反馈已开启" else "震动反馈已关闭") { it.copy(haptics = on) } })
+                        }
+                    }
+                    "数据管理" -> {
+                        SectionTitle("数据")
+                        SettingGroup {
+                            SettingRow("导出备份", "位置、路线、预设和环境记录（不含 Key）", icon = Icons.Rounded.Upload, onClick = onExport)
+                            RowDivider()
+                            SettingRow("导入备份", "同 ID 记录会被更新", icon = Icons.Rounded.Download, onClick = onImport)
+                            RowDivider()
+                            SettingRow("清除诊断日志", null, icon = Icons.Rounded.CleaningServices, onClick = { confirm = "logs" })
+                        }
+                        SectionTitle("危险操作")
+                        SettingGroup {
+                            SettingRow("清除全部数据", "停止模拟并删除所有记录与预设", icon = Icons.Rounded.DeleteForever, onClick = { confirm = "all" })
+                        }
+                    }
+                    "诊断日志" -> {
+                        SettingGroup {
+                            SettingRow(
+                                "复制完整诊断报告",
+                                "包含设备信息、系统模块堆栈与近期日志",
+                                icon = Icons.Rounded.ContentCopy,
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(vm.engine.buildDiagnosticReport()))
+                                    vm.toast("完整诊断报告已复制到剪贴板")
+                                },
+                            )
+                            RowDivider()
+                            if (s.logs.isEmpty()) SettingRow("暂无日志", "错误会在这里明确记录")
+                            s.logs.take(20).forEachIndexed { i, entry ->
+                                if (i > 0) RowDivider(icon = false)
+                                val timeLabel = formatTime(entry.time, "MM-dd HH:mm:ss")
+                                val preview = entry.message.lineSequence().firstOrNull().orEmpty()
+                                SettingRow(
+                                    preview,
+                                    timeLabel,
+                                    onClick = { text = "日志详情 · $timeLabel" to entry.message },
+                                )
+                            }
+                        }
+                    }
+                    "关于" -> {
+                        SettingGroup {
+                            SettingRow(
+                                "Geoshift",
+                                "版本 ${s.version} · GitHub 项目主页",
+                                icon = Icons.Rounded.Info,
+                                onClick = {
+                                    runCatching { uriHandler.openUri("https://github.com/languang666/geoshift") }
+                                        .onFailure { vm.toast("无法打开浏览器，请手动访问 github.com/languang666/geoshift") }
+                                },
+                            )
+                            RowDivider()
+                            SettingRow("使用帮助", null, icon = Icons.AutoMirrored.Rounded.HelpOutline, onClick = { text = "使用帮助" to HELP })
+                            RowDivider()
+                            SettingRow("隐私政策", null, icon = Icons.Rounded.PrivacyTip, onClick = { text = "隐私政策" to PRIVACY })
+                            RowDivider()
+                            SettingRow("开源许可", null, icon = Icons.AutoMirrored.Rounded.Article, onClick = { text = "开源许可" to LICENSES })
+                        }
+                    }
                 }
             }
         }
 
-        SectionTitle("数据")
-        SettingGroup {
-            SettingRow("导出备份", "位置、路线、预设和环境记录（不含 Key）", icon = Icons.Rounded.Upload, onClick = onExport)
-            RowDivider()
-            SettingRow("导入备份", "同 ID 记录会被更新", icon = Icons.Rounded.Download, onClick = onImport)
-            RowDivider()
-            SettingRow("清除诊断日志", null, icon = Icons.Rounded.CleaningServices, onClick = { confirm = "logs" })
-        }
-
-        SectionTitle("危险操作")
-        SettingGroup {
-            SettingRow("清除全部数据", "停止模拟并删除所有记录与预设", icon = Icons.Rounded.DeleteForever, onClick = { confirm = "all" })
-        }
-
-        SectionTitle("诊断日志")
-        SettingGroup {
-            SettingRow(
-                "复制完整诊断报告",
-                "包含设备信息、系统模块堆栈与近期日志",
-                icon = Icons.Rounded.ContentCopy,
-                onClick = {
-                    clipboard.setText(AnnotatedString(vm.engine.buildDiagnosticReport()))
-                    vm.toast("完整诊断报告已复制到剪贴板")
-                },
-            )
-            RowDivider()
-            if (s.logs.isEmpty()) SettingRow("暂无日志", "错误会在这里明确记录")
-            s.logs.take(20).forEachIndexed { i, entry ->
-                if (i > 0) RowDivider(icon = false)
-                val timeLabel = formatTime(entry.time, "MM-dd HH:mm:ss")
-                val preview = entry.message.lineSequence().firstOrNull().orEmpty()
-                SettingRow(
-                    preview,
-                    timeLabel,
-                    onClick = { text = "日志详情 · $timeLabel" to entry.message },
-                )
-            }
-        }
-
-        SectionTitle("关于")
-        SettingGroup {
-            SettingRow(
-                "Geoshift",
-                "版本 ${s.version} · GitHub 项目主页",
-                icon = Icons.Rounded.Info,
-                onClick = {
-                    runCatching { uriHandler.openUri("https://github.com/languang666/geoshift") }
-                        .onFailure { vm.toast("无法打开浏览器，请手动访问 github.com/languang666/geoshift") }
-                },
-            )
-            RowDivider()
-            SettingRow("使用帮助", null, icon = Icons.AutoMirrored.Rounded.HelpOutline, onClick = { text = "使用帮助" to HELP })
-            RowDivider()
-            SettingRow("隐私政策", null, icon = Icons.Rounded.PrivacyTip, onClick = { text = "隐私政策" to PRIVACY })
-            RowDivider()
-            SettingRow("开源许可", null, icon = Icons.AutoMirrored.Rounded.Article, onClick = { text = "开源许可" to LICENSES })
-        }
     }
 
     if (appScope) {

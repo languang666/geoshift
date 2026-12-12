@@ -275,18 +275,23 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
     var deleting by remember { mutableStateOf<WifiPreset?>(null) }
     var scan by remember { mutableStateOf<List<ScanRow<ScannedWifi>>?>(null) }
     var groupOpen by remember { mutableStateOf(false) }
-    var showWifiList by remember { mutableStateOf(false) }
+    var showWifiList by remember { mutableStateOf(true) }
+    var band by remember { mutableStateOf("全部") }
+    var details by remember { mutableStateOf<String?>(null) }
     var pendingWifiAction by remember { mutableStateOf<Pair<List<ConsistencyWarning>, () -> Unit>?>(null) }
     val status = s.reports["wifi"]
     val wifiList = r.wifiScan.ifEmpty { listOfNotNull(r.wifi) }
     val primary = r.wifi ?: wifiList.firstOrNull()
+    val filtered = remember(wifiList, band) {
+        wifiList.filter { band == "全部" || band == bandName(it.frequency) }
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var sampleTime by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(lifecycle, r.wifiEnabled, primary != null) {
+    LaunchedEffect(lifecycle, r.wifiEnabled, primary != null, s.settings.lowPerformanceMode) {
         if (r.wifiEnabled && primary != null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 sampleTime = SystemClock.elapsedRealtime()
-                delay(1_000L)
+                delay(if (s.settings.lowPerformanceMode) 5000L else 1000L)
             }
         }
     }
@@ -303,7 +308,7 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
     }, addLabel = "添加Wi-Fi", onAdd = { creating = WifiDraft() }) {
         item {
             SwitchCard(
-                "Wi-Fi 模拟", "同时伪装当前连接的 Wi-Fi 与附近扫描热点列表，不改变实际无线网络。",
+                "Wi-Fi 模拟", "设置连接热点和附近热点，不改变实际连接。",
                 checked = r.wifiEnabled,
                 current = primary?.let {
                     val ssidText = it.ssid.ifBlank { "隐藏网络" }
@@ -321,7 +326,12 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
         }
-        if (wifiList.size > 1) {
+        if (r.wifiEnabled && primary != null) item {
+            SignalPlot(primary to r.noiseSeed, primary.ssid.ifBlank { "隐藏网络" },
+                listOfNotNull("RSSI", bandName(primary.frequency), primary.radio?.modeLabel()?.let { "802.11$it" }).joinToString(" · "),
+                s.settings.lowPerformanceMode) { RadioSignal.wifiRssi(primary, r.noiseSeed, it) }
+        }
+        if (wifiList.isNotEmpty()) {
             item {
                 Spacer(Modifier.size(6.dp))
                 SettingGroup {
@@ -332,20 +342,33 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                         value = "${wifiList.size} 个 · ${if (showWifiList) "收起" else "展开"}",
                         onClick = { showWifiList = !showWifiList },
                     )
-                    AnimatedVisibility(showWifiList) {
-                        Column {
-                            wifiList.forEach { w ->
-                                RowDivider()
-                                Column(Modifier.fillMaxWidth().padding(start = 60.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
-                                    Text(w.ssid.ifBlank { "隐藏网络" }, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        "${w.bssid} · ${if (r.wifiEnabled) RadioSignal.wifiRssi(w, r.noiseSeed, sampleTime) else w.rssi} dBm · ${w.frequency} MHz",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
+                }
+            }
+            if (showWifiList) {
+                val bands = listOf("全部") + wifiList.map { bandName(it.frequency) }.distinct().sorted()
+                item {
+                    LaunchedEffect(bands) { if (band !in bands) band = "全部" }
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        bands.forEach { name ->
+                            val count = if (name == "全部") wifiList.size else wifiList.count { bandName(it.frequency) == name }
+                            FilterChip(selected = band == name, onClick = { band = name }, label = { Text("$name  $count") })
                         }
+                    }
+                }
+                items(filtered.sortedByDescending { it.bssid == primary?.bssid }, key = { "ap-" + it.bssid }) { w ->
+                    val level = if (r.wifiEnabled) RadioSignal.wifiRssi(w, r.noiseSeed, sampleTime) else w.rssi
+                    val ap = ScannedWifi(w.ssid, w.bssid, level, w.frequency, w.radio)
+                    PortalCard(Modifier.padding(horizontal = 16.dp, vertical = 3.dp).clickable {
+                        details = if (details == w.bssid) null else w.bssid
+                    }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(w.ssid.ifBlank { "隐藏网络" }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                            if (primary?.bssid == w.bssid) Text("主热点  ", color = MaterialTheme.colorScheme.tertiary, style = MaterialTheme.typography.labelSmall)
+                            Text("$level dBm", style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+                        }
+                        val meta = listOfNotNull(bandName(w.frequency), w.radio?.modeLabel()?.let { "802.11$it" }, w.bssid).joinToString(" · ")
+                        Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (details == w.bssid) Text(ap.summary(), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -502,7 +525,7 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
         item {
             val cell = r.cells.firstOrNull { it.registered } ?: r.cells.firstOrNull()
             SwitchCard(
-                "基站模拟", "为目标应用提供主小区与邻区列表（支持 GSM / LTE / NR / WCDMA / CDMA）；不改变手机真实的网络注册。",
+                "基站模拟", "主小区与邻区可组合使用，不改变真实网络注册。",
                 checked = r.cellEnabled,
                 current = cell?.let {
                     formatCellSummary(it) + if (r.cells.size > 1) " 等 ${r.cells.size} 个小区" else ""
@@ -514,6 +537,22 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                     vm.run("基站模拟已开启") { setCellEnabled(true) }
                 } else {
                     vm.run("基站模拟已关闭") { setCellEnabled(false) }
+                }
+            }
+        }
+        val serving = r.cells.firstOrNull { it.registered } ?: r.cells.firstOrNull()
+        if (r.cellEnabled && serving != null) item {
+            SignalPlot(serving to r.noiseSeed, "${Geoshift.carrier(serving.mcc, serving.mnc)} · ${serving.type}",
+                "${serving.mcc}-${serving.mnc}  ·  ${if (serving.registered) "主小区" else "邻区"}  ·  ${r.cells.count { !it.registered }} 个邻区",
+                s.settings.lowPerformanceMode) { RadioSignal.cellSample(serving, r.noiseSeed, it).dbm }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                val lte = serving.type == CellType.LTE || serving.type == CellType.NR
+                listOf((if (lte) "TAC" else "区域码") to serving.area, (if (lte) "PCI" else "识别码") to serving.pci,
+                    "频点" to serving.channel).forEach { (label, value) ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (value < 0) "—" else value.toString(), style = MaterialTheme.typography.titleMedium)
+                    }
                 }
             }
         }
@@ -786,4 +825,11 @@ private fun <T : Record> GroupDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
+}
+
+
+private fun bandName(mhz: Int) = when {
+    mhz >= 5925 -> "6 GHz"
+    mhz >= 4900 -> "5 GHz"
+    else -> "2.4 GHz"
 }

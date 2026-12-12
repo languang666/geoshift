@@ -50,7 +50,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,12 +77,12 @@ import app.geoshift.ui.theme.Danger
 import app.geoshift.ui.theme.Warning
 
 @Composable
-internal fun BottomCard(animate: Boolean = true, content: @Composable () -> Unit) {
+internal fun BottomCard(animate: Boolean = true, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(
-        Modifier.fillMaxWidth()
+        modifier.fillMaxWidth()
             .let { if (animate) it.animateContentSize() else it }
             .glass(MaterialTheme.shapes.extraLarge, elevation = 8.dp)
-            .padding(20.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) { content() }
 }
 
@@ -102,7 +104,17 @@ internal fun StatusCard(
     val ready = s.settings.privacyAccepted && s.caps.preciseLocation &&
         (if (s.settings.xposed) s.caps.hookActive else s.caps.mockSelected)
     val live = MaterialTheme.colorScheme.tertiary
-    BottomCard(animate = animate) {
+    var expanded by remember { mutableStateOf(false) }
+    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 24.dp.toPx() }
+    BottomCard(animate = animate, modifier = Modifier.pointerInput(threshold) {
+        var distance = 0f
+        detectVerticalDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
+            if (kotlin.math.abs(distance) > threshold) expanded = distance < 0
+        }) { _, dy -> distance += dy }
+    }) {
+        Box(Modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) "收起状态" else "展开状态") { expanded = !expanded }.padding(bottom = 10.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant))
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -129,7 +141,11 @@ internal fun StatusCard(
                         style = MaterialTheme.typography.labelLarge,
                         color = if (r.enabled) live else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (s.currentRoute.size >= 2) {
+                    if (r.enabled) {
+                        Spacer(Modifier.width(10.dp))
+                        app.geoshift.ui.components.SessionClock(r.simulationStartedAt)
+                    }
+                    if (s.currentRoute.size >= 2 && !r.enabled) {
                         Spacer(Modifier.width(8.dp))
                         Surface(
                             onClick = onClearRoute,
@@ -165,7 +181,7 @@ internal fun StatusCard(
                 }
                 Spacer(Modifier.size(4.dp))
                 val hasPin = r.enabled || r.positionSet
-                val name = if (hasPin) s.positionName else ""
+                val name = if (hasPin) s.positionName.ifBlank { if (r.routeMode) "" else address } else ""
                 if (name.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Bookmark, null, Modifier.size(18.dp), tint = if (r.enabled) live else MaterialTheme.colorScheme.primary)
@@ -185,7 +201,7 @@ internal fun StatusCard(
                 } else {
                     Text("未设置模拟点", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (name.isEmpty() || r.routeMode || (hasPin && address.isNotEmpty() && address != name)) Text(
+                if (name.isEmpty() || r.routeMode || (expanded && hasPin && address.isNotEmpty() && address != name)) Text(
                     when {
                         r.enabled && r.routeMode -> String.format(
                             java.util.Locale.ROOT, "%s · %.0f km/h · %d%%",
@@ -244,6 +260,12 @@ internal fun StatusCard(
                 }
             }
         }
+        if (expanded) {
+            if (r.enabled && s.currentRoute.size >= 2) TextButton(onClick = onClearRoute) { Text("清除路线") }
+            app.geoshift.ui.components.SignalSummary(s)
+            Text(if (s.settings.xposed) "Xposed · 系统级模拟" else "Android · 标准模拟",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (r.enabled && r.routeMode) {
             Spacer(Modifier.size(12.dp))
             LinearProgressIndicator(
@@ -291,7 +313,7 @@ internal fun PreviewCard(
     BottomCard(animate = animate) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Text("选中的位置", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text("选中位置 · 距模拟位置 ${formatDistance(distance)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Text(
                     when {
                         address.isNotEmpty() -> address
@@ -304,14 +326,7 @@ internal fun PreviewCard(
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.size(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CoordinateRow(point.lat, point.lon, style = MaterialTheme.typography.bodySmall, onCopied = onCopyCoord)
-                    Text(
-                        " · 距模拟位置 ${formatDistance(distance)}",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                    )
-                }
+                CoordinateRow(point.lat, point.lon, style = MaterialTheme.typography.bodySmall, onCopied = onCopyCoord)
             }
             IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "关闭") }
         }

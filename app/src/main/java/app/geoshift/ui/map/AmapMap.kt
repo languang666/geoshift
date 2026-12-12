@@ -95,7 +95,7 @@ fun AmapMap(
                         tap.value(marker.position.stored())
                     } else {
                         val envId = marker.`object` as? String
-                        if (!envId.isNullOrEmpty()) selectEnv.value(envId)
+                        if (!envId.isNullOrEmpty() && !expandCluster(envId)) selectEnv.value(envId)
                     }
                     true
                 }
@@ -177,6 +177,8 @@ fun AmapMap(
         layers.applyStyle(styleId, dark)
         layers.markers(virtual, simulating, real, selected, animate = !lowPerformanceMode)
     }
+    if (simulating && virtual != null && visible && !lowPerformanceMode) LocationPulse { layers.liveCenter() }
+    PinEntrance(selected, visible && !lowPerformanceMode, layers::pinFade)
 }
 
 private class NativeLayers(
@@ -204,7 +206,11 @@ private class NativeLayers(
     private val casing: Polyline = map.addPolyline(PolylineOptions().color(0xFFFFFFFF.toInt()).width(8 * density).zIndex(1f))
     private val line: Polyline = map.addPolyline(PolylineOptions().color(0xFF5266E8.toInt()).width(5 * density).zIndex(2f))
     private val vertices = mutableListOf<Marker>()
-    private data class EnvironmentMarker(val marker: Marker, val position: LatLon, val auto: Boolean, val selected: Boolean)
+    private data class EnvironmentMarker(val marker: Marker, val position: LatLon, val auto: Boolean, val selected: Boolean, val count: Int)
+    private var clusterZoom = -1
+    private var allRecords = emptyList<EnvironmentRecord>()
+    private var selection = emptySet<String>()
+    private val badges = mutableMapOf<Int, com.amap.api.maps.model.BitmapDescriptor>()
     private val envMarkers = mutableMapOf<String, EnvironmentMarker>()
     private var ready = false
     @Volatile var dataLoaded = false
@@ -247,7 +253,10 @@ private class NativeLayers(
                 camera.zoom = position.zoom.toDouble()
                 onBearingChanged(position.bearing.toDouble())
             }
-            override fun onCameraChangeFinish(position: CameraPosition) = onCameraChange(position)
+            override fun onCameraChangeFinish(position: CameraPosition) {
+                onCameraChange(position)
+                if (ready && !isReleased && allRecords.size >= 40 && clusterZoom != camera.zoom.toInt()) environments(allRecords, selection)
+            }
         })
         map.setTileLoadCallback { success, _, _ -> if (success && !dataLoaded) dataLoaded = true }
         virtual = map.addMarker(MarkerOptions().position(camera.target.amap()).icon(idleIcon)
@@ -283,6 +292,16 @@ private class NativeLayers(
 
     fun pauseAnimations() {
         virtualAnimator?.cancel()
+    }
+
+    fun liveCenter(): androidx.compose.ui.geometry.Offset? {
+        if (released || !ready || !virtual.isVisible) return null
+        val pixel = map.projection.toScreenLocation(virtual.position) ?: return null
+        return androidx.compose.ui.geometry.Offset(pixel.x.toFloat(), pixel.y.toFloat())
+    }
+
+    fun pinFade(fraction: Float) {
+        if (!released) selected.setAlpha(1f - .8f * fraction)
     }
 
     fun centerOn(target: LatLon, zoom: Double, bearing: Double?, animate: Boolean) {
@@ -396,8 +415,18 @@ private class NativeLayers(
             .anchor(0.5f, 0.5f).infoWindowEnable(false).zIndex(6f)))
     }
 
+    fun expandCluster(id: String): Boolean {
+        val group = envMarkers[id]?.takeIf { it.count > 1 } ?: return false
+        centerOn(group.position, (camera.zoom + 2).coerceAtMost(18.0), null, false)
+        return true
+    }
+
     fun environments(list: List<EnvironmentRecord>, selectedIds: Set<String>) {
-        val ids = list.mapTo(HashSet()) { it.id }
+        allRecords = list
+        selection = selectedIds
+        clusterZoom = camera.zoom.toInt()
+        val markers = captureMarkers(list, selectedIds, clusterZoom)
+        val ids = markers.mapTo(HashSet()) { it.record.id }
         val existing = envMarkers.entries.iterator()
         while (existing.hasNext()) {
             val entry = existing.next()
@@ -406,13 +435,14 @@ private class NativeLayers(
                 existing.remove()
             }
         }
-        for (env in list) {
+        for ((env, count) in markers) {
             val sel = env.id in selectedIds
             val previous = envMarkers[env.id]
             if (previous != null && previous.position == env.position &&
-                previous.auto == env.autoCaptured && previous.selected == sel
+                previous.auto == env.autoCaptured && previous.selected == sel && previous.count == count
             ) continue
             val icon = when {
+                count > 1 -> badges.getOrPut(count.coerceAtMost(100)) { BitmapDescriptorFactory.fromBitmap(clusterBadge(density, count)) }
                 env.autoCaptured && sel -> envAutoSelIcon
                 env.autoCaptured -> envAutoIcon
                 sel -> envManualSelIcon
@@ -421,7 +451,7 @@ private class NativeLayers(
             val zIndex = if (sel) 14f else 10f
             val marker = previous?.marker?.apply {
                 if (previous.position != env.position) position = env.position.amap()
-                if (previous.selected != sel || previous.auto != env.autoCaptured) setIcon(icon)
+                if (previous.selected != sel || previous.auto != env.autoCaptured || previous.count != count) setIcon(icon)
                 this.zIndex = zIndex
             } ?: map.addMarker(
                 MarkerOptions()
@@ -431,7 +461,7 @@ private class NativeLayers(
                     .infoWindowEnable(false)
                     .zIndex(zIndex),
             ).apply { `object` = env.id }
-            envMarkers[env.id] = EnvironmentMarker(marker, env.position, env.autoCaptured, sel)
+            envMarkers[env.id] = EnvironmentMarker(marker, env.position, env.autoCaptured, sel, count)
         }
     }
 }

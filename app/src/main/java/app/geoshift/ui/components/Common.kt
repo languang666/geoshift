@@ -152,18 +152,8 @@ fun SectionFooter(text: String, modifier: Modifier = Modifier) {
 /** Solid rounded-square icon tile with a white glyph, as in iOS Settings. */
 @Composable
 fun IconBadge(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.primary, size: Int = 30) {
-    Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.24f).dp)).background(tint), contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size((size * 0.62f).dp))
-    }
-}
-
-/** Settings row colour for an icon, picked from the system palette by its position so groups look varied. */
-@Composable
-fun rowTint(icon: ImageVector?): Color {
-    val p = palette
-    return when (((icon?.name?.hashCode() ?: 0) and 0x7fffffff) % 9) {
-        0 -> p.blue; 1 -> p.green; 2 -> p.orange; 3 -> p.indigo; 4 -> p.red
-        5 -> p.teal; 6 -> p.purple; 7 -> p.pink; else -> p.gray
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.24f).dp)).background(tint.copy(alpha = 0.11f)), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size((size * 0.66f).dp))
     }
 }
 
@@ -195,7 +185,7 @@ fun IosSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: 
 fun Segmented(options: List<String>, selected: Int, modifier: Modifier = Modifier, onSelect: (Int) -> Unit) {
     val p = palette
     val haptic = LocalHapticFeedback.current
-    val activeBg = if (p.dark) Color(0xFF636366) else Color.White
+    val activeBg = if (p.dark) MaterialTheme.colorScheme.primaryContainer else Color.White
     Row(
         modifier.fillMaxWidth().height(34.dp).clip(CircleShape).background(p.fill).padding(2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -259,7 +249,7 @@ fun SettingRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Box(Modifier.alpha(if (enabled) 1f else 0.45f)) { IconBadge(icon, tint ?: rowTint(icon)) }
+            Box(Modifier.alpha(if (enabled) 1f else 0.45f)) { IconBadge(icon, tint ?: palette.blue) }
             Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -310,10 +300,9 @@ fun ToggleTile(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     hasSubpage: Boolean = false,
-    accentColor: Color? = null,
     onClick: () -> Unit,
 ) {
-    val accent = accentColor ?: palette.green
+    val accent = palette.green
     val shape = MaterialTheme.shapes.large
     val haptic = LocalHapticFeedback.current
     Surface(
@@ -327,13 +316,13 @@ fun ToggleTile(
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(if (on) accent else palette.fill),
+                Modifier.size(34.dp).clip(MaterialTheme.shapes.medium).background(if (on) accent.copy(alpha = .12f) else palette.fill),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, null, Modifier.size(21.dp),
                     tint = when {
-                        on -> Color.White
-                        enabled -> accentColor ?: MaterialTheme.colorScheme.onSurface
+                        on -> accent
+                        enabled -> palette.blue
                         else -> MaterialTheme.colorScheme.outline
                     })
             }

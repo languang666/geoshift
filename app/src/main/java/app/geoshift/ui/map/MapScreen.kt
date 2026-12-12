@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
@@ -222,6 +223,8 @@ fun MapScreen(
     }
     val focus = LocalFocusManager.current
 
+    var searchFocused by remember { mutableStateOf(false) }
+    var toolsExpanded by rememberSaveable { mutableStateOf(false) }
     val searchHistory = s.settings.searchHistory
     val saveSearchHistory: (String) -> Unit = { keyword ->
         vm.run { store.updateSettings { it.copy(searchHistory = (listOf(keyword) + it.searchHistory.filter { k -> k != keyword }).take(6)) } }
@@ -504,11 +507,12 @@ fun MapScreen(
                 searching = searching,
                 placeholder = if (editing) "搜索地点添加途经点，或直接点地图" else "搜索地点、地址或坐标",
                 routeMode = editing,
+                onFocus = { searchFocused = it },
                 onQuery = { query = it; searchGeneration++; searching = false; results = emptyList() },
                 onSearch = { doSearch(query) },
                 onClear = { query = ""; searchGeneration++; searching = false; results = emptyList() },
             )
-            AnimatedVisibility(query.isEmpty() && results.isEmpty() && searchHistory.isNotEmpty()) {
+            AnimatedVisibility(searchFocused && query.isEmpty() && results.isEmpty() && searchHistory.isNotEmpty()) {
                 Box(Modifier.padding(top = 8.dp).fillMaxWidth().glass(CircleShape)) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -682,20 +686,26 @@ fun MapScreen(
                         }
                     }
                     ToolDivider()
-                    MapTool(
-                        Icons.Rounded.Radar,
-                        if (s.settings.showEnvironmentMarkers) "隐藏历史采集点" else "显示历史采集点",
-                        active = s.settings.showEnvironmentMarkers,
-                    ) {
-                        val nextShow = !s.settings.showEnvironmentMarkers
-                        if (!nextShow) selectedEnvId = null
-                        vm.run(if (nextShow) "已在地图显示历史环境点" else "已隐藏历史环境点") {
-                            updateSettings { it.copy(showEnvironmentMarkers = nextShow) }
-                        }
+                    MapTool(Icons.Rounded.MoreHoriz, if (toolsExpanded) "收起工具" else "采集点与摇杆", active = toolsExpanded || r.joystick) {
+                        toolsExpanded = !toolsExpanded
                     }
-                    ToolDivider()
-                    MapTool(Icons.Rounded.SportsEsports, "摇杆", active = r.joystick) {
-                        vm.run(if (r.joystick) "摇杆悬浮窗已关闭" else "摇杆服务已启动") { joystick(!r.joystick) }
+                    if (toolsExpanded) {
+                        ToolDivider()
+                        MapTool(
+                            Icons.Rounded.Radar,
+                            if (s.settings.showEnvironmentMarkers) "隐藏历史采集点" else "显示历史采集点",
+                            active = s.settings.showEnvironmentMarkers,
+                        ) {
+                            val nextShow = !s.settings.showEnvironmentMarkers
+                            if (!nextShow) selectedEnvId = null
+                            vm.run(if (nextShow) "已在地图显示历史环境点" else "已隐藏历史环境点") {
+                                updateSettings { it.copy(showEnvironmentMarkers = nextShow) }
+                            }
+                        }
+                        ToolDivider()
+                        MapTool(Icons.Rounded.SportsEsports, "摇杆", active = r.joystick) {
+                            vm.run(if (r.joystick) "摇杆悬浮窗已关闭" else "摇杆服务已启动") { joystick(!r.joystick) }
+                        }
                     }
                 }
             }

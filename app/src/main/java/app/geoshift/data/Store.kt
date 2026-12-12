@@ -396,7 +396,7 @@ class Store(context: Context) {
                 synchronized(this) {
                     _settings.value = settingsFile.read()
                     _runtime.value = runtimeFile.read().copy(
-                        enabled = false, paused = false, joystick = false,
+                        enabled = false, simulationStartedAt = 0L, paused = false, joystick = false,
                         wifiEnabled = false, cellEnabled = false, gnssProfile = null, error = "", speed = 0.0, anchor = null,
                         autoElevation = null, autoElevationPoint = null, routeElevations = emptyList(), routeElevationHash = "",
                         autoCapture = false, autoCaptureCount = 0, autoCaptureLastAt = 0L,
@@ -438,7 +438,14 @@ class Store(context: Context) {
     fun updateRuntime(persist: Boolean = true, change: (Runtime) -> Runtime): Runtime {
         awaitReady()
         synchronized(this) {
-            val next = change(_runtime.value)
+            val previous = _runtime.value
+            val changed = change(previous)
+            val next = when {
+                !changed.enabled && changed.simulationStartedAt != 0L -> changed.copy(simulationStartedAt = 0L)
+                changed.enabled && (!previous.enabled || changed.simulationStartedAt == 0L) ->
+                    changed.copy(simulationStartedAt = System.currentTimeMillis())
+                else -> changed
+            }
             _runtime.value = next
             if (persist) runtimeFile.writeAsync(next)
             return next

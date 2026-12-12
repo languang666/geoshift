@@ -111,6 +111,7 @@ enum class SimMode { POINT, ROUTE }
 @Serializable
 data class Runtime(
     val enabled: Boolean = false,
+    val simulationStartedAt: Long = 0L,
     val paused: Boolean = false,
     val mode: SimMode = SimMode.POINT,
     val position: LatLon = LatLon(39.9042, 116.4074),

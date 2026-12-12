@@ -12,13 +12,13 @@ import android.graphics.drawable.BitmapDrawable
 /** Simulated position while simulating: fresh green, as the "模拟中" state elsewhere in the app. */
 private const val SIM_ACTIVE = 0xFF00B386.toInt()
 /** Simulated position while idle: the app's violet, clearly not the system-blue real position. */
-private const val SIM_IDLE = 0xFF6C5CE7.toInt()
+private const val SIM_IDLE = 0xFF5367E8.toInt()
 /** Real position: the blue every map app uses for "my location". */
 private const val REAL = 0xFF1A7CFF.toInt()
 /** Selected map pin colour. */
 private const val PIN = 0xFFE5484D.toInt()
 /** Manual environment record marker: indigo matching primary brand accent. */
-private const val ENV_MANUAL = 0xFF5B67EA.toInt()
+private const val ENV_MANUAL = 0xFF5367E8.toInt()
 /** Auto-captured environment record marker: warm amber matching radar/capture tint. */
 private const val ENV_AUTO = 0xFFFF9F43.toInt()
 
@@ -140,4 +140,21 @@ internal fun envMarker(context: Context, autoCaptured: Boolean, selected: Boolea
     p.color = 0xFFFFFFFF.toInt()
     c.drawCircle(cx, cy, (if (selected) 2.2f else 1.5f) * d, p)
     return BitmapDrawable(context.resources, bitmap)
+}
+
+internal fun clusterBadge(density: Float, count: Int): Bitmap {
+    val size = (36 * density).toInt()
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val center = size / 2f
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+    canvas.drawCircle(center, center, center, paint)
+    paint.color = ENV_MANUAL
+    canvas.drawCircle(center, center, center - 2 * density, paint)
+    paint.color = android.graphics.Color.WHITE
+    paint.typeface = Typeface.DEFAULT_BOLD
+    paint.textAlign = Paint.Align.CENTER
+    paint.textSize = 12f * density
+    canvas.drawText(if (count > 99) "99+" else count.toString(), center, center - (paint.ascent() + paint.descent()) / 2, paint)
+    return bmp
 }

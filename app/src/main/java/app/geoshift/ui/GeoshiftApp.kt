@@ -228,7 +228,11 @@ private fun Root(
 
     val lowPerformanceMode = s.settings.lowPerformanceMode
     AnimatedContent(page, transitionSpec = {
-        if (lowPerformanceMode) EnterTransition.None togetherWith ExitTransition.None else fadeIn() togetherWith fadeOut()
+        if (lowPerformanceMode) EnterTransition.None togetherWith ExitTransition.None else
+            (fadeIn(androidx.compose.animation.core.tween(220)) +
+                androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(220)) { width ->
+                    if (targetState == Page.MAIN) -width / 12 else width / 12
+                }) togetherWith fadeOut(androidx.compose.animation.core.tween(140))
     }, label = "page") { current ->
         when (current) {
             Page.WIFI -> Box(Modifier.fillMaxSize()) {
@@ -273,7 +277,7 @@ private fun Root(
                             targetState = tab,
                             transitionSpec = {
                                 if (lowPerformanceMode) EnterTransition.None togetherWith ExitTransition.None
-                                else fadeIn(animationSpec = androidx.compose.animation.core.tween(180)) togetherWith
+                                else fadeIn(animationSpec = androidx.compose.animation.core.tween(220)) togetherWith
                                     fadeOut(animationSpec = androidx.compose.animation.core.tween(120))
                             },
                             label = "tabTransition",
@@ -359,30 +363,22 @@ private fun TabBar(
     val p = palette
     val haptic = LocalHapticFeedback.current
     val barAppearance: Modifier
-    val lensAppearance: Modifier
+    val lensAppearance = Modifier.background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
     if (hazeState != null) {
         // Keep the glass styles stable across recompositions.
         val barStyle = remember(p.dark) {
             GlassStyle.regular.then {
-                tint(if (p.dark) Color(0xFF191726).copy(alpha = 0.55f) else Color(0xFFF7F8FE).copy(alpha = 0.65f))
+                tint(if (p.dark) Color(0xFF191B21).copy(alpha = 0.88f) else Color(0xFFF5F6F8).copy(alpha = 0.92f))
                 shape(CircleShape)
-            }
-        }
-        val lensStyle = remember(p.dark) {
-            GlassStyle.regular.then {
-                shape(CircleShape)
-                tint(if (p.dark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.65f))
             }
         }
         val input = remember(hazeState) { HazeInput.Sources(hazeState) }
         barAppearance = Modifier.capsuleShadow(14.dp, 4.dp, Color.Black.copy(alpha = if (p.dark) 0.45f else 0.16f))
             .hazeGlass(input = input, style = barStyle)
-        lensAppearance = Modifier.hazeGlass(input = input, style = lensStyle)
     } else {
         barAppearance = Modifier.background(p.glass, CircleShape).border(0.6.dp, p.glassEdge, CircleShape)
-        lensAppearance = Modifier.background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
     }
-    val selectedTint = if (hazeState != null) p.blue else MaterialTheme.colorScheme.onPrimaryContainer
+    val selectedTint = MaterialTheme.colorScheme.onPrimaryContainer
     BoxWithConstraints(
         modifier.padding(horizontal = 22.dp).widthIn(max = 360.dp).fillMaxWidth().height(TAB_BAR_HEIGHT)
             .then(barAppearance).padding(5.dp),
@@ -399,7 +395,7 @@ private fun TabBar(
             if (!dragging) {
                 val target = selected.ordinal.toFloat()
                 if (lowPerformanceMode) lens.snapTo(target)
-                else lens.animateTo(target, spring(dampingRatio = 0.68f, stiffness = 500f))
+                else lens.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 500f))
             }
         }
         val lensScale = if (lowPerformanceMode) 1f else animateFloatAsState(
@@ -431,7 +427,7 @@ private fun TabBar(
         ) {
             Tab.entries.forEach { t ->
                 val on = t == selected
-                val tint = if (on) selectedTint else MaterialTheme.colorScheme.onSurface
+                val tint = if (on) selectedTint else MaterialTheme.colorScheme.onSurfaceVariant
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clip(CircleShape).clickable {
                         if (t != selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

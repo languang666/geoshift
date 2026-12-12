@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -61,11 +62,12 @@ internal fun SearchBar(
     searching: Boolean,
     placeholder: String = "搜索地点、地址或坐标",
     routeMode: Boolean = false,
+    onFocus: (Boolean) -> Unit,
     onQuery: (String) -> Unit,
     onSearch: () -> Unit,
     onClear: () -> Unit,
 ) {
-    Box(Modifier.glass(CircleShape)) {
+    Box(Modifier.glass(CircleShape, palette.glass.copy(alpha = .96f), palette.glassEdge)) {
         TextField(
             value = query,
             onValueChange = onQuery,
@@ -93,7 +95,7 @@ internal fun SearchBar(
                 focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().onFocusChanged { onFocus(it.isFocused) },
         )
     }
 }
