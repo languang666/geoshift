@@ -13,8 +13,8 @@ android {
         applicationId = "app.geoshift"
         minSdk = 26
         targetSdk = 35
-        versionCode = 99
-        versionName = "3.8.2"
+        versionCode = 100
+        versionName = "3.8.3"
         // Native map code is per ABI. 64-bit ARM only (32-bit phones are no longer supported: it halves the map library);
         // build with -Pemulator to add x86_64 for the emulator.
         ndk {
@@ -78,4 +78,5 @@ dependencies {
     implementation("io.github.libxposed:service:102.0.0")
     testImplementation("io.github.libxposed:api:102.0.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

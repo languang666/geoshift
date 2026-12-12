@@ -150,6 +150,7 @@ fun MapScreen(
     var routeDialog by remember { mutableStateOf(false) }
     var mapMenu by remember { mutableStateOf(false) }
     var searchGeneration by remember { mutableIntStateOf(0) }
+    var keyHintGeneration by remember { mutableStateOf<Int?>(null) }
     val camera = remember { MapCamera(r.position) }
     var mapBearing by remember { mutableDoubleStateOf(0.0) }
     var bottomCardHeight by remember { mutableIntStateOf(0) }
@@ -221,9 +222,10 @@ fun MapScreen(
     }
     val clearSearchHistory: () -> Unit = { vm.run { store.updateSettings { it.copy(searchHistory = emptyList()) } } }
 
-    val doSearch: (String) -> Unit = { kw ->
+    val doSearch: (String) -> Unit = doSearch@{ kw ->
         focus.clearFocus()
         val keyword = kw.trim()
+        if (sdkKey.isEmpty() && searching && keyword == query.trim()) return@doSearch
         val generation = ++searchGeneration
         if (keyword.isEmpty()) {
             vm.toast("请输入地点关键词")
@@ -237,7 +239,10 @@ fun MapScreen(
                     if (searchGeneration == generation) {
                         searching = false
                         results = it
-                        if (it.isEmpty()) vm.toast("未找到相关位置，尝试使用不同的关键词搜索")
+                        if (it.isEmpty()) {
+                            if (sdkKey.isEmpty()) keyHintGeneration = generation
+                            else vm.toast("未找到相关位置，尝试使用不同的关键词搜索")
+                        }
                     }
                 },
                 onError = { if (searchGeneration == generation) searching = false },
@@ -512,6 +517,29 @@ fun MapScreen(
                             Icon(Icons.Rounded.Close, "清除搜索历史", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.outline)
                         }
                     }
+                }
+            }
+            AnimatedVisibility(keyHintGeneration == searchGeneration && sdkKey.isEmpty()) {
+                Column(Modifier.padding(top = 8.dp).fillMaxWidth().glass(MaterialTheme.shapes.large)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("未找到相关地点", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        IconButton(onClick = { keyHintGeneration = null }) {
+                            Icon(Icons.Rounded.Close, "关闭搜索提示")
+                        }
+                    }
+                    Text(
+                        "试试加上城市名，或设置高德 Key 后用高德搜索国内地点。",
+                        Modifier.padding(horizontal = 16.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(
+                        onClick = {
+                            keyHintGeneration = null
+                            onOpenAmapKey()
+                        },
+                        modifier = Modifier.align(Alignment.End).padding(end = 8.dp),
+                    ) { Text("设置高德 Key") }
                 }
             }
             AnimatedVisibility(results.isNotEmpty()) {

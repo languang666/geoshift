@@ -1260,7 +1260,7 @@ class Geoshift private constructor(context: Context) {
         val q = query.trim()
         if (q.isEmpty() || q.length > 200) fail("请输入 1–200 字的地点关键词。")
         requireOnline()
-        if (!amap.ready) return OpenGeocoder.search(q, near)
+        if (!amap.ready) return OpenGeocoder.keyless.search(q, near)
         // AMap has almost no overseas places; try OpenStreetMap before reporting nothing.
         return amap.search(q, near).ifEmpty { runCatching { OpenGeocoder.search(q, near) }.getOrDefault(emptyList()) }
     }

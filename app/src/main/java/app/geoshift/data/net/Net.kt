@@ -49,13 +49,15 @@ private inline fun httpTextSync(
     allowStatus: Int,
     maxBytes: Int,
     connRef: AtomicReference<HttpURLConnection?>?,
+    connectMs: Int = 8000,
+    readMs: Int = 15000,
     checkActive: () -> Unit,
 ): String {
     checkActive()
     val connection = try {
         (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8000
-            readTimeout = 15000
+            connectTimeout = connectMs
+            readTimeout = readMs
             instanceFollowRedirects = false
             setRequestProperty("User-Agent", "Geoshift/${BuildConfig.VERSION_NAME} (Android; app.geoshift; +https://github.com/languang666/geoshift)")
             setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.5")
@@ -112,12 +114,45 @@ private fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
 object OpenGeocoder {
     private var lastNominatim = 0L
 
-    fun search(query: String, near: LatLon?): List<Place> {
+    internal val keyless = KeylessSearch(
+        photon = { query, near -> parsePhoton(searchText(photonUrl(query, near))) },
+        fallback = { query ->
+            val wait = reserveNominatimSlotMs()
+            if (wait > 0) Thread.sleep(wait)
+            val url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&accept-language=zh-CN,zh,en&q=${enc(query)}"
+            parseNominatim(searchText(url))
+        },
+    )
+
+    private fun searchText(url: String) =
+        httpTextSync(url, -1, 1024 * 1024, null, connectMs = 3500, readMs = 5000) {}
+
+    fun search(query: String, near: LatLon?): List<Place> = parsePhoton(httpText(photonUrl(query, near)))
+
+    private fun photonUrl(query: String, near: LatLon?): String {
         val bias = near?.let { String.format(Locale.ROOT, "&lat=%.5f&lon=%.5f&zoom=12&location_bias_scale=0", it.lat, it.lon) }.orEmpty()
         // lang=default: names as the map shows them (lang=zh falls back to English for most places).
-        val body = httpText("https://photon.komoot.io/api/?limit=15&lang=default&q=${enc(query)}$bias")
-        val features = runCatching { JSONObject(body).optJSONArray("features") }.getOrNull() ?: JSONArray()
-        return (0 until features.length()).mapNotNull { i ->
+        return "https://photon.komoot.io/api/?limit=15&lang=default&q=${enc(query)}$bias"
+    }
+
+    internal fun parseNominatim(body: String): List<Place> {
+        val hits = JSONArray(body)
+        val places = (0 until hits.length()).mapNotNull { i ->
+            val hit = hits.optJSONObject(i) ?: return@mapNotNull null
+            val point = LatLon(hit.optDouble("lat"), hit.optDouble("lon"))
+            if (!point.valid) return@mapNotNull null
+            val address = hit.optString("display_name").trim()
+            val name = hit.optString("name").trim().ifEmpty { address.substringBefore(',') }
+            if (name.isBlank()) return@mapNotNull null
+            Place(name, address.removePrefix(name).trimStart(',', ' '), point)
+        }.distinctBy { it.name to it.address }
+        if (hits.length() > 0 && places.isEmpty()) fail("备用搜索返回的地点数据无效。")
+        return places
+    }
+
+    internal fun parsePhoton(body: String): List<Place> {
+        val features = JSONObject(body).getJSONArray("features")
+        val places = (0 until features.length()).mapNotNull { i ->
             val f = features.optJSONObject(i) ?: return@mapNotNull null
             val c = f.optJSONObject("geometry")?.optJSONArray("coordinates") ?: return@mapNotNull null
             val p = LatLon(c.optDouble(1), c.optDouble(0)).takeIf { it.valid } ?: return@mapNotNull null
@@ -125,6 +160,8 @@ object OpenGeocoder {
             val name = props.optString("name").ifEmpty { props.optString("street") }.ifEmpty { return@mapNotNull null }
             Place(name, address(props, name), p)
         }.distinctBy { it.name to it.address }
+        if (features.length() > 0 && places.isEmpty()) fail("搜索返回的地点数据无效。")
+        return places
     }
 
     private fun reserveNominatimSlotMs(): Long = synchronized(this) {
