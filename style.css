@@ -248,11 +248,11 @@ h1 {
 .play svg {
   width: 14px;
 }
-.preview {
+.release-news {
   border-bottom: 1px solid var(--line);
   background: #121625;
 }
-.preview .wrap {
+.release-news .wrap {
   display: flex;
   align-items: center;
   gap: 18px;
@@ -260,14 +260,14 @@ h1 {
   font-size: 15px;
   color: #c4cbe0;
 }
-.preview strong {
+.release-news strong {
   background: #282741;
   color: #c6c3ff;
   padding: 3px 11px;
   border-radius: 7px;
   font-size: 13px;
 }
-.preview a {
+.release-news a {
   margin-left: auto;
   color: var(--lav);
   font-weight: 600;
@@ -575,12 +575,12 @@ footer .wrap {
     font-size: 13px;
     padding: 6px 12px;
   }
-  .preview .wrap {
+  .release-news .wrap {
     flex-wrap: wrap;
     gap: 8px;
     padding: 16px 0;
   }
-  .preview span {
+  .release-news span {
     order: 3;
     flex-basis: 100%;
   }
