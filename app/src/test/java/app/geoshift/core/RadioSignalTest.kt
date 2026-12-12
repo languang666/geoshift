@@ -100,6 +100,20 @@ class RadioSignalTest {
     }
 
     @Test
+    fun wifiChangesAtScanCadenceAndMatchesConnectionForSameBssid() {
+        val connected = primaryAp.copy(bssid = primaryAp.bssid.uppercase())
+        for (seed in 0L..31L) {
+            val readings = (0L..120_000L step 5000L).map { time ->
+                val scan = RadioSignal.wifiRssi(primaryAp, seed, time)
+                assertEquals(scan, RadioSignal.wifiRssi(connected, seed, time))
+                assertTrue(abs(scan - primaryAp.rssi) <= 4)
+                scan
+            }
+            assertTrue(readings.distinct().size >= 3)
+        }
+    }
+
+    @Test
     fun wifiRssiFluctuatesSmoothlyWithinRange() {
         for (seed in listOf(0L, -1234567L)) {
             val values = (0L..60_000L step 1_000L).map { RadioSignal.wifiRssi(primaryAp, seed, it) }

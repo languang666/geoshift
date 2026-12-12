@@ -122,7 +122,7 @@ fun VectorMap(
     routeEditing: Boolean,
     anchors: List<LatLon>,
     environments: List<EnvironmentRecord> = emptyList(),
-    selectedEnvironmentId: String? = null,
+    selectedEnvironmentIds: Set<String> = emptySet(),
     online: Boolean,
     dark: Boolean,
     source: MapSource,
@@ -204,7 +204,7 @@ fun VectorMap(
         layers.style(styleSpecFor(online, dark, source), if (online) source else MapSource.VECTOR)
     }
     LaunchedEffect(route, routeEditing, anchors, layers) { layers.route(route, routeEditing, anchors) }
-    LaunchedEffect(environments, selectedEnvironmentId, layers) { layers.environments(environments, selectedEnvironmentId) }
+    LaunchedEffect(environments, selectedEnvironmentIds, layers) { layers.environments(environments, selectedEnvironmentIds) }
     AndroidView(factory = { view }, modifier = modifier) {
         layers.markers(virtual, simulating, real, selected)
     }
@@ -413,7 +413,7 @@ private class VectorLayers(
     private var editing = false
     private var anchors: List<LatLon> = emptyList()
     private var envList: List<EnvironmentRecord> = emptyList()
-    private var selectedEnvId: String? = null
+    private var selectedEnvIds: Set<String> = emptySet()
 
     init {
         view.getMapAsync { m ->
@@ -439,7 +439,14 @@ private class VectorLayers(
                     val hitPad = 20f * density
                     val hitBox = RectF(pt.x - hitPad, pt.y - hitPad, pt.x + hitPad, pt.y + hitPad)
                     val hitId = runCatching {
-                        m.queryRenderedFeatures(hitBox, LAYER_ENVS).firstOrNull()?.getStringProperty("id")
+                        // Dense capture tracks can have multiple markers in the tap area.
+                        m.queryRenderedFeatures(hitBox, LAYER_ENVS).minByOrNull { feature ->
+                            val point = feature.geometry() as? Point ?: return@minByOrNull Float.MAX_VALUE
+                            val pixel = m.projection.toScreenLocation(LatLng(point.latitude(), point.longitude()))
+                            val dx = pixel.x - pt.x
+                            val dy = pixel.y - pt.y
+                            dx * dx + dy * dy
+                        }?.getStringProperty("id")
                     }.getOrNull()
                     if (!hitId.isNullOrEmpty()) {
                         onSelectEnvironment(hitId)
@@ -498,9 +505,9 @@ private class VectorLayers(
         pushRoute()
     }
 
-    fun environments(list: List<EnvironmentRecord>, selectedId: String?) {
+    fun environments(list: List<EnvironmentRecord>, selectedIds: Set<String>) {
         envList = list
-        selectedEnvId = selectedId
+        selectedEnvIds = selectedIds
         pushEnvironments()
     }
 
@@ -555,7 +562,7 @@ private class VectorLayers(
 
     private fun pushEnvironments() {
         val features = envList.map { env ->
-            val sel = env.id == selectedEnvId
+            val sel = env.id in selectedEnvIds
             val icon = when {
                 env.autoCaptured && sel -> IMG_ENV_AUTO_SEL
                 env.autoCaptured -> IMG_ENV_AUTO

@@ -59,7 +59,7 @@ fun AmapMap(
     routeEditing: Boolean,
     anchors: List<LatLon>,
     environments: List<EnvironmentRecord> = emptyList(),
-    selectedEnvironmentId: String? = null,
+    selectedEnvironmentIds: Set<String> = emptySet(),
     dark: Boolean,
     styleId: String,
     camera: MapCamera,
@@ -171,7 +171,7 @@ fun AmapMap(
         layers.centerOn(request.target, zoom, request.bearing, animate = !lowPerformanceMode)
     }
     LaunchedEffect(route, routeEditing, anchors, layers) { layers.route(route, routeEditing, anchors) }
-    LaunchedEffect(environments, selectedEnvironmentId, layers) { layers.environments(environments, selectedEnvironmentId) }
+    LaunchedEffect(environments, selectedEnvironmentIds, layers) { layers.environments(environments, selectedEnvironmentIds) }
     AndroidView(factory = { view }, modifier = modifier) {
         layers.map.uiSettings.setLogoBottomMargin(logoBottomMargin)
         layers.applyStyle(styleId, dark)
@@ -396,7 +396,7 @@ private class NativeLayers(
             .anchor(0.5f, 0.5f).infoWindowEnable(false).zIndex(6f)))
     }
 
-    fun environments(list: List<EnvironmentRecord>, selectedId: String?) {
+    fun environments(list: List<EnvironmentRecord>, selectedIds: Set<String>) {
         val ids = list.mapTo(HashSet()) { it.id }
         val existing = envMarkers.entries.iterator()
         while (existing.hasNext()) {
@@ -407,7 +407,7 @@ private class NativeLayers(
             }
         }
         for (env in list) {
-            val sel = env.id == selectedId
+            val sel = env.id in selectedIds
             val previous = envMarkers[env.id]
             if (previous != null && previous.position == env.position &&
                 previous.auto == env.autoCaptured && previous.selected == sel

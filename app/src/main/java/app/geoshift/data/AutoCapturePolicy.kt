@@ -29,16 +29,17 @@ fun shouldAutoCapture(
 fun selectPrunedAutoCaptureIds(
     records: List<EnvironmentRecord>,
     maxAutoRecords: Int,
-    totalLimit: Int = Validate.MAX_RECORDS,
+    totalLimit: Int = Validate.MAX_ENVIRONMENTS,
 ): Set<String> {
-    val auto = records.filter { it.autoCaptured }.sortedBy { it.createdAt }
+    val auto = records.filter { it.autoCaptured }
     if (auto.isEmpty()) return emptySet()
     val cap = maxAutoRecords.coerceAtLeast(1)
     val dropForAutoCap = (auto.size - cap + 1).coerceAtLeast(0)
     val dropForTotalCap = (records.size - totalLimit + 1).coerceAtLeast(0)
     val dropCount = maxOf(dropForAutoCap, dropForTotalCap).coerceAtMost(auto.size)
     if (dropCount <= 0) return emptySet()
-    return auto.take(dropCount).mapTo(LinkedHashSet()) { it.id }
+    if (dropCount == 1) return setOf(auto.minBy { it.createdAt }.id)
+    return auto.sortedBy { it.createdAt }.take(dropCount).mapTo(LinkedHashSet()) { it.id }
 }
 
 /** Formats storage sizes concisely for data management UI. */

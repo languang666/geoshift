@@ -343,6 +343,8 @@ internal fun EnvironmentPreviewCard(
     animate: Boolean = true,
     onClose: () -> Unit,
     onApply: () -> Unit,
+    onDelete: () -> Unit,
+    onMultiSelect: () -> Unit,
     onDetail: () -> Unit,
     onMoveHere: () -> Unit,
     onCopyCoord: () -> Unit,
@@ -352,7 +354,7 @@ internal fun EnvironmentPreviewCard(
         append("基站 ${env.cells.size}")
         primaryCell?.let { append("（主 ${it.type}）") }
         append(" · Wi-Fi ${env.wifi.size}")
-        env.gnss?.let { append(" · 卫星 ${it.scene.label}") }
+        env.gnss?.let { append(" · 卫星 ${it.visibleSatellites} 颗") }
     }
     BottomCard(animate = animate) {
         Row(verticalAlignment = Alignment.Top) {
@@ -404,8 +406,10 @@ internal fun EnvironmentPreviewCard(
         }
         Spacer(Modifier.size(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionTile(Icons.Rounded.Info, "查看详情", Modifier.weight(1f), onDetail)
-            ActionTile(if (running) Icons.Rounded.NearMe else Icons.Rounded.PinDrop, if (running) "仅移到这里" else "设为模拟点", Modifier.weight(1f), onMoveHere)
+            ActionTile(Icons.Rounded.Info, "详情", Modifier.weight(1f), onDetail)
+            ActionTile(Icons.Rounded.Check, "多选", Modifier.weight(1f), onMultiSelect)
+            ActionTile(Icons.Rounded.DeleteSweep, "删除", Modifier.weight(1f), onDelete)
+            ActionTile(if (running) Icons.Rounded.NearMe else Icons.Rounded.PinDrop, if (running) "移到这里" else "设为位置", Modifier.weight(1f), onMoveHere)
         }
     }
 }

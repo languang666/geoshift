@@ -50,7 +50,8 @@ object Backup {
             else -> fail("文件不是受支持的 Geoshift 备份。")
         }
         val total = data.places.size + data.routes.size + data.wifiPresets.size + data.cellPresets.size + data.environments.size
-        if (listOf(data.places, data.routes, data.wifiPresets, data.cellPresets, data.environments).any { it.size > Validate.MAX_RECORDS }) fail("记录数量过多。")
+        if (listOf(data.places, data.routes, data.wifiPresets, data.cellPresets).any { it.size > Validate.MAX_RECORDS }) fail("记录数量过多。")
+        if (data.environments.size > Validate.MAX_ENVIRONMENTS) fail("环境记录超过 ${Validate.MAX_ENVIRONMENTS} 条。")
         data.places.forEach { Validate.id(it.id); Validate.name(it.name); Validate.coordinate(it.position) }
         data.routes.forEach { Validate.id(it.id); Validate.name(it.name); Validate.route(it.points); it.waypoints.forEach(Validate::coordinate) }
         data.wifiPresets.forEach { Validate.id(it.id); Validate.name(it.name); Validate.wifi(it.ssid, it.bssid) }
@@ -71,8 +72,10 @@ object Backup {
         }
         // Room is checked for every list before anything is written, and each list is written once.
         if (!store.places.fits(data.places) || !store.routes.fits(data.routes) || !store.wifiPresets.fits(data.wifiPresets) ||
-            !store.cellPresets.fits(data.cellPresets) || !store.environments.fits(incomingEnvironments))
+            !store.cellPresets.fits(data.cellPresets))
             fail("导入后记录会超过 ${Validate.MAX_RECORDS} 条，请先导出并清理。")
+        if (!store.environments.fits(incomingEnvironments))
+            fail("导入后环境记录会超过 ${Validate.MAX_ENVIRONMENTS} 条，请先导出并清理。")
         store.places.putAll(data.places)
         store.routes.putAll(data.routes)
         store.wifiPresets.putAll(data.wifiPresets)

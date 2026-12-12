@@ -10,6 +10,14 @@ import org.junit.Test
 class FixTest {
     private val config = SimConfig(bootAt = 3, active = true, position = LatLon(31.2304, 121.4737), noiseSeed = 42, accuracy = 5.0)
 
+    @Test fun consoleCountMatchesSimulatedSkyAtProfileLimits() {
+        for ((captured, expected) in listOf(0 to 4, 12 to 12, 48 to 32)) {
+            val profile = GnssProfile(visibleSatellites = captured)
+            assertEquals(expected, Sky.count(profile))
+            assertEquals(Sky.count(config.copy(gnssProfile = profile)), Sky.count(profile))
+        }
+    }
+
     @Test fun sameMomentSameFix() {
         val clock = TestClock()
         val a = FixBuilder.build(config, "gps", 0, clock, null)

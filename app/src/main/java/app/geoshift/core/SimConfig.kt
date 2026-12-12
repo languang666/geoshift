@@ -119,6 +119,7 @@ data class WifiRadio(
     val center1: Int = 0,
     val standard: Int? = null,
     val responder80211mc: Boolean? = null,
+    val legacyMode: String? = null,
 )
 
 @Serializable

@@ -842,6 +842,13 @@ class Geoshift private constructor(context: Context) {
         store.updateRuntime { it.copy(wifi = p.spec, wifiScan = listOf(p.spec), wifiPresetId = id, wifiEnabled = true, environmentName = "") }
     }
 
+    fun applyWifiGroup(ids: List<String>) {
+        val group = wifiGroup(ids.map(store.wifiPresets::find))
+        requireXposed("Wi-Fi 模拟")
+        stopAutoCaptureForSimulation()
+        store.updateRuntime { it.copy(wifi = group.first(), wifiScan = group, wifiPresetId = "", wifiEnabled = true, environmentName = "") }
+    }
+
     fun setWifiEnabled(enabled: Boolean) {
         if (enabled) {
             requireXposed("Wi-Fi 模拟")
@@ -879,6 +886,13 @@ class Geoshift private constructor(context: Context) {
         requireXposed("基站模拟")
         stopAutoCaptureForSimulation()
         store.updateRuntime { it.copy(cells = listOf(p.cell), cellPresetId = id, cellEnabled = true, environmentName = "") }
+    }
+
+    fun applyCellGroup(ids: List<String>) {
+        val group = cellGroup(ids.map(store.cellPresets::find), Build.VERSION.SDK_INT)
+        requireXposed("基站模拟")
+        stopAutoCaptureForSimulation()
+        store.updateRuntime { it.copy(cells = group, cellPresetId = "", cellEnabled = true, environmentName = "") }
     }
 
     fun setCellEnabled(enabled: Boolean) {
@@ -922,7 +936,8 @@ class Geoshift private constructor(context: Context) {
         val carrierText = if (c.mcc.isNotBlank() && c.mnc.isNotBlank()) " · ${carrier(c.mcc, c.mnc)} (${c.mcc}-${c.mnc})" else ""
         val title = "${c.type}$carrierText${if (c.registered) " · 已注册" else " · 邻区"}"
         val subtitle = formatCellMetrics(c.type, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.dbm, includeCarrier = false)
-        ScanRow(title, subtitle, c)
+        val replay = if (c.replayMnc != c.mnc) " · 模拟 ${carrier(c.mcc, c.replayMnc)} (460-${c.replayMnc})" else ""
+        ScanRow(title, subtitle + replay, c)
     }
 
     // ---- Environments -------------------------------------------------------------------------
@@ -1196,7 +1211,7 @@ class Geoshift private constructor(context: Context) {
             Validate.inRange(next.joystickLockSeconds.toDouble(), 1.0, 10.0, "摇杆自动锁定时间应为 1–10 秒。")
             Validate.inRange(next.autoCaptureIntervalSec.toDouble(), 15.0, 3600.0, "自动采集间隔应为 15–3,600 秒。")
             Validate.inRange(next.autoCaptureDistanceMeters.toDouble(), 10.0, 5000.0, "移动距离阈值应为 10–5,000 米。")
-            Validate.inRange(next.autoCaptureMaxRecords.toDouble(), 20.0, Validate.MAX_RECORDS.toDouble(), "自动采集保留上限应为 20–${Validate.MAX_RECORDS} 条。")
+            Validate.inRange(next.autoCaptureMaxRecords.toDouble(), 20.0, Validate.MAX_ENVIRONMENTS.toDouble(), "自动采集保留上限应为 20–${Validate.MAX_ENVIRONMENTS} 条。")
             Validate.packages(next.packages)
             if (next.backend != old.backend) {
                 if (running) fail("请先停止当前模拟。")

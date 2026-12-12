@@ -116,6 +116,7 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
             } catch (_: SecurityException) {
             }
         }
+        val singleSubscription = managers.size == 1
         if (managers.isEmpty()) managers.add(tm)
         val out = ArrayList<ScannedCell>()
         try {
@@ -123,8 +124,16 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
         } catch (_: SecurityException) {
             fail("读取基站需要精确位置权限。")
         }
-        val operator = dataOperator(tm)
-        return out.map { it.withDataOperator(operator) }.sortedWith(
+        val sub = SubscriptionManager.getDefaultDataSubscriptionId()
+        val data = if (sub == SubscriptionManager.INVALID_SUBSCRIPTION_ID) null
+            else runCatching { tm.createForSubscriptionId(sub) }.getOrNull()
+        val tagged = out.forDataSim(
+            sim = runCatching { data?.simOperator.orEmpty() }.getOrDefault(""),
+            network = runCatching { data?.networkOperator.orEmpty() }.getOrDefault(""),
+            roaming = runCatching { data?.isNetworkRoaming ?: true }.getOrDefault(true),
+            singleSubscription = singleSubscription,
+        )
+        return tagged.sortedWith(
             compareByDescending<ScannedCell> { it.registered }
                 .thenByDescending { it.dataOperator }
                 .thenByDescending { it.cid != null }

@@ -10,6 +10,8 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import java.io.File
@@ -27,12 +29,13 @@ internal fun migrateLegacySettings(raw: String, decoded: Settings): Settings {
 private val SETTINGS_JSON = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 /** A value kept as one JSON file, replaced atomically on every write. */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 private class JsonFile<T>(
     dir: File,
     name: String,
     private val serializer: KSerializer<T>,
     private val json: Json = SimConfig.JSON,
-    private val migrate: (String, T) -> T = { _, v -> v },
+    private val migrate: ((String, T) -> T)? = null,
     private val default: () -> T,
 ) {
     val baseFile = File(dir, name)
@@ -42,7 +45,9 @@ private class JsonFile<T>(
     fun exists(): Boolean = baseFile.exists() || backupFile.exists()
 
     fun read(): T = try {
-        if (!exists()) default() else {
+        if (!exists()) default()
+        else if (migrate == null) file.openRead().use { json.decodeFromStream(serializer, it) }
+        else {
             val raw = String(file.readFully())
             migrate(raw, json.decodeFromString(serializer, raw))
         }
@@ -57,7 +62,7 @@ private class JsonFile<T>(
         baseFile.parentFile?.mkdirs()
         val out = file.startWrite()
         try {
-            out.write(json.encodeToString(serializer, value).toByteArray())
+            json.encodeToStream(serializer, value, out)
             file.finishWrite(out)
         } catch (e: Throwable) {
             file.failWrite(out)
@@ -194,6 +199,7 @@ private class SplitRouteStorage(dir: File) : RecordStorage<SavedRoute> {
 class RecordList<T : Record> internal constructor(
     private val storage: RecordStorage<T>,
     private val awaitReady: () -> Unit = {},
+    private val limit: Int = Validate.MAX_RECORDS,
 ) {
     internal constructor(dir: File, name: String, serializer: KSerializer<T>, awaitReady: () -> Unit = {}) :
         this(SingleFileStorage(dir, name, serializer), awaitReady)
@@ -217,7 +223,7 @@ class RecordList<T : Record> internal constructor(
             val current = flow.value
             val removed = removals(current)
             val next = listOf(item) + current.filter { it.id != item.id && it.id !in removed }
-            if (next.size > Validate.MAX_RECORDS) fail("记录已达 ${Validate.MAX_RECORDS} 条，请先导出并清理。")
+            if (next.size > limit) fail("记录已达 ${limit} 条，请先导出并清理。")
             flow.value = next
             if (removed.isEmpty()) storage.writeItem(next, item) else storage.writeAll(next)
         }
@@ -231,7 +237,7 @@ class RecordList<T : Record> internal constructor(
             val index = current.indexOfFirst { it.id == item.id }
             val next = if (index >= 0) current.toMutableList().apply { set(index, item) }
             else {
-                if (current.size + 1 > Validate.MAX_RECORDS) fail("记录已达 ${Validate.MAX_RECORDS} 条，请先导出并清理。")
+                if (current.size + 1 > limit) fail("记录已达 ${limit} 条，请先导出并清理。")
                 listOf(item) + current
             }
             flow.value = next
@@ -271,10 +277,10 @@ class RecordList<T : Record> internal constructor(
         }
     }
 
-    /** Room left before [Validate.MAX_RECORDS] once [items] replace the records sharing their ids. */
+    /** Room left before [limit] once [items] replace the records sharing their ids. */
     fun fits(items: List<T>): Boolean {
         val ids = items.mapTo(HashSet()) { it.id }
-        return ids.size + flow.value.count { it.id !in ids } <= Validate.MAX_RECORDS
+        return ids.size + flow.value.count { it.id !in ids } <= limit
     }
 
     /** Adds or replaces many records with one write; [items] end up on top in the given order. */
@@ -282,7 +288,7 @@ class RecordList<T : Record> internal constructor(
         if (items.isEmpty()) return
         awaitReady()
         synchronized(this) {
-            if (!fits(items)) fail("记录已达 ${Validate.MAX_RECORDS} 条，请先导出并清理。")
+            if (!fits(items)) fail("记录已达 ${limit} 条，请先导出并清理。")
             val unique = items.distinctBy { it.id }
             val ids = unique.mapTo(HashSet()) { it.id }
             val next = unique + flow.value.filter { it.id !in ids }
@@ -375,7 +381,10 @@ class Store(context: Context) {
     val routes = RecordList(SplitRouteStorage(dir), ::awaitReady)
     val wifiPresets = RecordList(dir, "wifi.json", WifiPreset.serializer(), ::awaitReady)
     val cellPresets = RecordList(dir, "cells.json", CellPreset.serializer(), ::awaitReady)
-    val environments = RecordList(dir, "environments.json", EnvironmentRecord.serializer(), ::awaitReady)
+    val environments = RecordList(
+        SingleFileStorage(dir, "environments.json", EnvironmentRecord.serializer()),
+        ::awaitReady, limit = Validate.MAX_ENVIRONMENTS,
+    )
 
     init {
         // Load all store files on the single ordered disk thread so Application.onCreate never blocks on IO.

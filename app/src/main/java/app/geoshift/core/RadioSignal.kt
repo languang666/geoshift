@@ -131,8 +131,8 @@ object RadioSignal {
         val t = atMs / 1000.0
         val ch = wifiChannel(spec)
         val base = spec.safeRssi
-        val delta = 2.0 * Noise.smooth(t, 4.9, seed, ch) +
-            1.5 * Noise.smooth(t, 27.1, seed, ch xor K1)
+        val delta = 2.3 * Noise.smooth(t, 2.8, seed, ch) +
+            1.7 * Noise.smooth(t, 14.3, seed, ch xor K1)
         val apMin = minOf(-100, base)
         val apMax = maxOf(-20, base)
         return (base + delta).roundToInt().coerceIn(apMin, apMax).coerceIn(-127, 0)

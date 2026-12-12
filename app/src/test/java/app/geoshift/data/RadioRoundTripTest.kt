@@ -29,6 +29,42 @@ class RadioRoundTripTest {
         assertEquals(record, SimConfig.JSON.decodeFromString(EnvironmentRecord.serializer(), saved.toString()))
     }
 
+    @Test fun sharedPlmnUsesCaptureSimWithoutChangingRawCellOrNeighbor() {
+        for ((cell, sim, target) in listOf(
+            Triple(unicom, "46003", "46011"), Triple(telecom, "46001", "46001"),
+        )) {
+            val neighbor = cell.copy(registered = false, cid = 55)
+            val captured = listOf(cell, neighbor).forDataSim(sim, target, false, true)
+            val saved = SimConfig.JSON.encodeToString(EnvironmentRecord.serializer(), record.copy(cells = captured))
+            val restored = SimConfig.JSON.decodeFromString(EnvironmentRecord.serializer(), saved).cells
+            assertEquals(cell.mnc, restored.first().mnc)
+            val replay = buildSimCells(restored, 33)
+            assertEquals(cell.toSpec()!!.copy(mnc = target.takeLast(2)), replay.first())
+            assertEquals(neighbor.toSpec(), replay.last())
+            val device = DeviceRadioState(environmentNetworkGen(replay), "LTE/NR", true, target)
+            assertTrue(checkEnvironmentConsistency(replay, 0, device).isEmpty())
+        }
+    }
+
+    @Test fun sharedNsaPairRemainsRegisteredOnOneSubscription() {
+        val scanned = listOf(telecom, unicom).forDataSim("46011", "46011", false, true)
+        val cells = buildSimCells(scanned, 33)
+        assertEquals(2, cells.size)
+        assertTrue(cells.all { it.registered && it.mnc == "11" })
+    }
+
+    @Test fun conflictingSubscriptionsRoamingAndUnrelatedOperatorsKeepRawPlmn() {
+        val dual = listOf(unicom, telecom).forDataSim("46011", "46011", false, false)
+        assertEquals(buildSimCells(record.cells, 33), buildSimCells(dual, 33))
+        for (captured in listOf(
+            listOf(unicom).forDataSim("46011", "46011", true, true),
+            listOf(unicom).forDataSim("46011", "46001", false, true),
+            listOf(unicom).forDataSim("", "46011", false, true),
+            listOf(unicom).forDataSim("46000", "46000", false, true),
+            listOf(unicom),
+        )) assertEquals("01", buildSimCells(captured, 33).single().mnc)
+    }
+
     @Test fun strongerSecondSimDoesNotReplaceDataOperator() {
         val cells = buildSimCells(record.cells, 33)
         assertEquals("11", cells.first().mnc)

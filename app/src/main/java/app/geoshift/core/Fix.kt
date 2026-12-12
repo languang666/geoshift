@@ -181,8 +181,10 @@ object Sky {
 
     fun count(config: SimConfig): Int {
         val p = config.gnssProfile ?: return config.satellites.coerceIn(4, 32)
-        return if (p.visibleSatellites > 0) p.visibleSatellites.coerceIn(4, 32) else 4
+        return count(p)
     }
+
+    fun count(profile: GnssProfile): Int = profile.visibleSatellites.coerceIn(4, 32)
 
     fun usedCount(count: Int) = min(count, max(4, count * 3 / 4))
 

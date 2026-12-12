@@ -9,6 +9,7 @@ import java.util.Locale
 /** Input checks shared by the editors, import and the simulation. Failures are [UserError]s. */
 object Validate {
     const val MAX_RECORDS = 1000
+    const val MAX_ENVIRONMENTS = 5_000
     const val MAX_FOLDERS = 100
     const val MAX_ROUTE_POINTS = 10_000
     const val MAX_CELLS = 128

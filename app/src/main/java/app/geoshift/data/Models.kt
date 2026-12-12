@@ -229,7 +229,7 @@ data class ScannedWifi(
         info.width?.let { listOf("20", "40", "80", "160", "80+80", "320").getOrNull(it) }
             ?.let { add("带宽 $it MHz") }
         when (info.standard) {
-            1 -> add("802.11a/b/g")
+            1 -> add("802.11${info.legacyMode ?: "a/b/g"}")
             4 -> add("Wi-Fi 4 (802.11n)")
             5 -> add("Wi-Fi 5 (802.11ac)")
             6 -> add("Wi-Fi 6 (802.11ax)")
@@ -254,7 +254,18 @@ data class ScannedCell(
     val dbm: Int = -85,
     val registered: Boolean = false,
     val dataOperator: Boolean = false,
+    // Captured separately so the original cell PLMN survives export and SIM changes.
+    val replayPlmn: String = "",
 ) {
+    val replayMnc: String
+        get() = when {
+            !registered || mcc != "460" || (type != "LTE" && type != "NR") -> mnc
+            mnc == "01" && replayPlmn == "46011" -> "11"
+            mnc == "11" && replayPlmn == "46001" -> "01"
+            else -> mnc
+        }
+
+
     /**
      * Converts a scanned serving or neighbor cell to [CellSpec] (unavailable fields become "" / -1,
      * and out-of-range signal strengths fall back to -85 dBm).
@@ -269,7 +280,7 @@ data class ScannedCell(
             else -> return null
         }
         val cleanMcc = mcc.trim()
-        val cleanMnc = mnc.trim()
+        val cleanMnc = replayMnc.trim()
         val hasPlmn = t != CellType.CDMA && Validate.isValidMcc(cleanMcc) && Validate.isValidMnc(cleanMnc)
         val safeCid = cid?.takeIf { it in 0..Validate.maxCid(t) } ?: -1L
         val safeArea = area?.takeIf { it in 0..Validate.maxArea(t) } ?: -1
@@ -312,7 +323,7 @@ internal fun buildSimCells(scanned: List<ScannedCell>, sdkInt: Int): List<CellSp
         .filter { it.type != CellType.NR || sdkInt >= 29 }
         .sortedWith(
             compareByDescending<CellSpec> { it.registered }
-                .thenByDescending { it.mcc == preferred?.mcc && it.mnc == preferred.mnc }
+                .thenByDescending { it.mcc == preferred?.mcc && it.mnc == preferred.replayMnc }
                 .thenByDescending { it.cid >= 0 }
                 .thenByDescending { it.dbm },
         )
@@ -354,6 +365,26 @@ internal fun primaryWifi(scan: List<WifiSpec>): WifiSpec? =
     scan.firstOrNull { it.ssid.isNotBlank() } ?: scan.firstOrNull()
 
 internal fun stopSatelliteSettings(settings: Settings): Settings = settings.copy(gnss = false)
+
+/** Only infer the shared LTE/NR pair for the data SIM, never for a roaming or conflicting registration. */
+internal fun List<ScannedCell>.forDataSim(
+    sim: String, network: String, roaming: Boolean, singleSubscription: Boolean,
+): List<ScannedCell> {
+    val target = when (sim) {
+        "46003", "46005", "46011" -> "46011"
+        "46001", "46006", "46009" -> "46001"
+        else -> ""
+    }
+    val serving = filter { it.registered }
+    val unambiguous = singleSubscription || serving.map { it.mcc to it.mnc }.distinct().size == 1
+    val shared = unambiguous && !roaming && target.isNotEmpty() && (network.isEmpty() || network == target)
+    return map { cell ->
+        val tagged = cell.withDataOperator(network)
+        if (!shared || !cell.registered || cell.mcc != "460" || (cell.type != "LTE" && cell.type != "NR") ||
+            (cell.mnc != "01" && cell.mnc != "11")) tagged
+        else tagged.copy(dataOperator = true, replayPlmn = if (cell.mcc + cell.mnc == target) "" else target)
+    }
+}
 
 internal fun ScannedCell.withDataOperator(operator: String): ScannedCell =
     copy(dataOperator = registered && mcc.isNotEmpty() && mnc.isNotEmpty() && operator == mcc + mnc)

@@ -254,7 +254,7 @@ fun MockScreen(
                 ToggleTile(Icons.Rounded.SatelliteAlt, "卫星",
                     when {
                         !s.caps.gnssSimulation -> "需 Android 11+ 与 Xposed"
-                        gnssProfile != null -> "环境 · ${gnssProfile.scene.label}"
+                        gnssProfile != null -> "${app.geoshift.core.Sky.count(gnssProfile)} 颗 · ${gnssProfile.scene.label}"
                         s.settings.gnss -> "${s.settings.satellites} 颗卫星"
                         else -> "点击开启"
                     },
@@ -524,7 +524,7 @@ private fun AutoCaptureConfigDialog(
     val maxRecords = maxRecordsText.trim().toIntOrNull()
     val valid = interval != null && interval in 15..3600 &&
         distance != null && distance in 10..5000 &&
-        maxRecords != null && maxRecords in 20..Validate.MAX_RECORDS
+        maxRecords != null && maxRecords in 20..Validate.MAX_ENVIRONMENTS
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -579,14 +579,14 @@ private fun AutoCaptureConfigDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                Text("存储空间管理（20–${Validate.MAX_RECORDS} 条上限）", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text("环境存储（手动和自动合计最多 ${Validate.MAX_ENVIRONMENTS} 条）", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Text(
                     "已保存 ${stats.first} 条环境（自动采集 ${stats.second} 条）· 占用 ${formatStorageSize(stats.third)}",
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(50, 100, 200, 500).forEach { v ->
+                    listOf(50, 100, 200, 500, 1000, 2000, 5000).forEach { v ->
                         FilterChip(
                             selected = maxRecords == v,
                             shape = CircleShape,
@@ -596,10 +596,11 @@ private fun AutoCaptureConfigDialog(
                     }
                 }
                 OutlinedTextField(
+                    supportingText = { Text("达到任一上限时，优先覆盖最早的自动记录，手动记录不会被覆盖。") },
                     value = maxRecordsText,
                     onValueChange = { maxRecordsText = it.filter(Char::isDigit) },
-                    label = { Text("自动记录保留上限（超限自动覆盖最早自动记录）") },
-                    isError = maxRecordsText.isNotBlank() && (maxRecords == null || maxRecords !in 20..Validate.MAX_RECORDS),
+                    label = { Text("自动保留条数（20–${Validate.MAX_ENVIRONMENTS}）") },
+                    isError = maxRecordsText.isNotBlank() && (maxRecords == null || maxRecords !in 20..Validate.MAX_ENVIRONMENTS),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),

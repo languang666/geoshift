@@ -94,9 +94,9 @@ fun checkEnvironmentConsistency(
     if (serving != null && serving.mcc.isNotEmpty() && serving.mnc.isNotEmpty() &&
         device.operator.isNotBlank() && serving.mcc + serving.mnc != device.operator) {
         add(ConsistencyWarning(
-            ConsistencyKind.OPERATOR, "数据卡运营商不一致",
-            "采集主小区 ${serving.mcc}-${serving.mnc}，当前数据网络 ${device.operator}。",
-            "请确认默认上网卡与采集时一致。",
+            ConsistencyKind.OPERATOR, "模拟小区与注册网络的 PLMN 不一致",
+            "模拟主小区 ${serving.mcc}-${serving.mnc}，当前数据网络 ${device.operator}。",
+            "共建共享小区可能上报不同的 PLMN，请核对小区和注册网络信息。",
         ))
     }
     if (wifiCount > 0 && !device.wifiEnabled) {

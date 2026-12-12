@@ -12,6 +12,30 @@ import org.junit.Test
 class FolderAndAutoCaptureTest {
 
     @Test
+    fun environmentCapacityProtectsManualRecordsAndDoesNotRaiseOtherLimits() {
+        val storage = object : RecordStorage<EnvironmentRecord> {
+            override fun readAll() = emptyList<EnvironmentRecord>()
+            override fun writeAll(list: List<EnvironmentRecord>) = Unit
+        }
+        val template = EnvironmentRecord("manual", "手动", LatLon(39.9, 116.4))
+        val batch = (1..4999).map { template.copy(id = "a$it", createdAt = it.toLong(), autoCaptured = true) }
+        val environments = RecordList(storage, limit = Validate.MAX_ENVIRONMENTS)
+        assertFalse(RecordList(storage).fits(batch))
+        environments.putAll(batch.take(1000))
+        assertTrue(selectPrunedAutoCaptureIds(environments.items.value, 5000).isEmpty())
+        environments.putAll(batch + template)
+        val next = template.copy(id = "new", autoCaptured = true)
+        assertFalse(environments.fits(listOf(next)))
+        assertTrue(environments.fits(listOf(template)))
+        environments.putPruning(next) { selectPrunedAutoCaptureIds(it, 5000) }
+        assertEquals(5000, environments.items.value.size)
+        assertEquals(template, environments.find("manual"))
+        assertEquals(next, environments.items.value.first())
+        assertFalse(environments.items.value.any { it.id == "a1" })
+    }
+
+
+    @Test
     fun validateFolderNameRejectsReservedBlankAndOversizedNames() {
         assertEquals("公司", Validate.folderName(" 公司 "))
         assertEquals(AUTO_CAPTURE_FOLDER, Validate.folderName(AUTO_CAPTURE_FOLDER))

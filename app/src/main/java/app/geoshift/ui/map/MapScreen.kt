@@ -94,6 +94,9 @@ import app.geoshift.ui.components.ConsistencyWarningDialog
 import app.geoshift.ui.components.InputDialog
 import app.geoshift.ui.components.formatDistance
 import app.geoshift.ui.components.formatEnvironmentDetails
+import app.geoshift.ui.components.formatTime
+import app.geoshift.data.RecordKind
+import app.geoshift.data.EnvironmentRecord
 import app.geoshift.ui.components.glass
 import app.geoshift.ui.theme.Danger
 import app.geoshift.ui.theme.isDark
@@ -126,6 +129,9 @@ fun MapScreen(
     val lowPerformanceMode = s.settings.lowPerformanceMode
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var selected by remember { mutableStateOf<LatLon?>(null) }
+    var batch by remember { mutableStateOf<Set<String>?>(null) }
+    var pendingDelete by remember { mutableStateOf<List<EnvironmentRecord>>(emptyList()) }
+    var deleting by remember { mutableStateOf(false) }
     var selectedEnvId by remember { mutableStateOf<String?>(null) }
     var envDetail by remember { mutableStateOf<String?>(null) }
     var pendingEnvApply by remember { mutableStateOf<Pair<String, List<ConsistencyWarning>>?>(null) }
@@ -264,6 +270,7 @@ fun MapScreen(
 
     LaunchedEffect(editRouteRequest) {
         val req = editRouteRequest ?: return@LaunchedEffect
+        batch = null
         selected = null
         selectedEnvId = null
         query = ""
@@ -288,6 +295,7 @@ fun MapScreen(
 
     LaunchedEffect(focusedEnvironmentId) {
         val envId = focusedEnvironmentId ?: return@LaunchedEffect
+        batch = null
         if (editing) exitRouteEditor()
         selected = null
         selectedEnvId = envId
@@ -305,8 +313,9 @@ fun MapScreen(
 
     // Back closes what is open on the map before leaving the app: results, picked point/env, then route editor.
     var backArmedAt by remember { mutableLongStateOf(0L) }
-    BackHandler(enabled = visible && (results.isNotEmpty() || selected != null || selectedEnv != null || editing)) {
+    BackHandler(enabled = visible && (batch != null || results.isNotEmpty() || selected != null || selectedEnv != null || editing)) {
         when {
+            batch != null -> batch = null
             results.isNotEmpty() -> { searchGeneration++; searching = false; results = emptyList(); focus.clearFocus() }
             selected != null -> selected = null
             selectedEnv != null -> selectedEnvId = null
@@ -379,6 +388,7 @@ fun MapScreen(
     }
 
     fun select(p: LatLon, presetAddress: String = "") {
+        if (batch != null) return
         selected = p
         selectedEnvId = null
         address = presetAddress
@@ -390,6 +400,10 @@ fun MapScreen(
     }
 
     fun selectEnv(id: String) {
+        batch?.let { ids ->
+            batch = if (id in ids) ids - id else ids + id
+            return
+        }
         selected = null
         selectedEnvId = id
         searchGeneration++
@@ -434,6 +448,17 @@ fun MapScreen(
     val shownVirtual = if (r.enabled || r.positionSet) r.position else null
     val shownEnvs = if (s.settings.showEnvironmentMarkers) s.environments else emptyList()
 
+    val marked = if (editing) emptySet() else batch ?: setOfNotNull(selectedEnv?.id)
+    val picked = remember(batch, shownEnvs) {
+        if (batch == null) emptyList() else shownEnvs.filter { it.id in marked }
+    }
+    LaunchedEffect(visible, s.settings.showEnvironmentMarkers) {
+        if (!visible || !s.settings.showEnvironmentMarkers) {
+            batch = null
+            pendingDelete = emptyList()
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         // Let the controls draw before allocating a native GL view. Keep it across tab changes.
         var mountMap by remember { mutableStateOf(false) }
@@ -450,7 +475,7 @@ fun MapScreen(
             virtual = shownVirtual, simulating = r.enabled, real = realPosition,
             selected = if (editing) null else selected, route = if (editing) editRoute else currentRoute,
             routeEditing = editing, anchors = if (editing) editAnchors else emptyList(),
-            environments = shownEnvs, selectedEnvironmentId = if (editing) null else selectedEnv?.id,
+            environments = shownEnvs, selectedEnvironmentIds = marked,
             dark = isDark(s.settings.theme), styleId = sdkStyleId, camera = camera, center = centerRequest,
             logoBottomMargin = bottomCardHeight, visible = visible, lowPerformanceMode = lowPerformanceMode,
             onBearingChanged = { mapBearing = it },
@@ -463,7 +488,7 @@ fun MapScreen(
             modifier = Modifier.fillMaxSize(), virtual = shownVirtual, simulating = r.enabled, real = realPosition,
             selected = if (editing) null else selected, route = if (editing) editRoute else currentRoute,
             routeEditing = editing, anchors = if (editing) editAnchors else emptyList(),
-            environments = shownEnvs, selectedEnvironmentId = if (editing) null else selectedEnv?.id,
+            environments = shownEnvs, selectedEnvironmentIds = marked,
             online = s.settings.privacyAccepted, dark = isDark(s.settings.theme), source = s.settings.mapSource,
             camera = camera, center = centerRequest, visible = visible, lowPerformanceMode = lowPerformanceMode,
             onBearingChanged = { mapBearing = it },
@@ -473,7 +498,7 @@ fun MapScreen(
         )
 
         // ---- Top: search bar (also adds waypoints while editing a route) ----
-        Column(Modifier.onSizeChanged { topOverlayHeight = it.height }.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()) {
+        if (batch == null) Column(Modifier.onSizeChanged { topOverlayHeight = it.height }.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()) {
             SearchBar(
                 query = query,
                 searching = searching,
@@ -590,7 +615,7 @@ fun MapScreen(
         // Split across both edges (~215 dp each instead of one 440 dp stack) so opening PreviewCard
         // or RouteEditorCard never clips/covers the zoom-out button. Hidden while search results are open.
         if (results.isEmpty()) {
-            val toolsTop = with(density) { topOverlayHeight.toDp() } + 4.dp
+            val toolsTop = if (batch != null) 48.dp else with(density) { topOverlayHeight.toDp() } + 4.dp
             val toolsBottom = with(density) { bottomCardHeight.toDp() } + 4.dp
 
             Column(
@@ -646,7 +671,7 @@ fun MapScreen(
                         }
                     }
                 }
-                ToolGroup {
+                if (batch == null) ToolGroup {
                     MapTool(Icons.Rounded.Route, "路线编辑", active = editing) {
                         if (!editing) {
                             draft.clear(); undoStack.clear(); editingRouteId = null; editingRouteName = ""; showNodes = false
@@ -719,6 +744,7 @@ fun MapScreen(
         val sel = selected
         val envSel = selectedEnv
         val mode = when {
+            batch != null -> 4
             editing -> 2
             sel != null -> 1
             envSel != null -> 3
@@ -825,6 +851,17 @@ fun MapScreen(
                     onSave = { saveDialog = address },
                     onCopyCoord = { vm.toast("位置坐标已复制到剪贴板") },
                 )
+                4 -> BottomCard(animate = false) {
+                    Text("已选 ${picked.size} 个采集点", style = MaterialTheme.typography.titleMedium)
+                    Text("点地图上的采集点选中或取消，拖动地图可继续选点。", style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(onClick = { batch = null }) { Text("取消") }
+                        TextButton(enabled = picked.isNotEmpty(), onClick = { batch = emptySet() }) { Text("清空选择") }
+                        TextButton(enabled = picked.isNotEmpty(), onClick = { pendingDelete = picked }) {
+                            Text("核对并删除", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
                 3 -> if (envSel != null) EnvironmentPreviewCard(
                     env = envSel,
                     distance = Geo.distance(envSel.position, r.position),
@@ -832,6 +869,12 @@ fun MapScreen(
                     animate = !lowPerformanceMode,
                     onClose = { selectedEnvId = null },
                     onApply = { applyEnvWithCheck(envSel.id) },
+                    onDelete = { pendingDelete = listOf(envSel) },
+                    onMultiSelect = {
+                        batch = setOf(envSel.id)
+                        selectedEnvId = null
+                        focus.clearFocus()
+                    },
                     onDetail = { envDetail = formatEnvironmentDetails(envSel) },
                     onMoveHere = {
                         vm.run(if (r.enabled) "已移到环境位置" else "已设为模拟点", onDone = { _: Unit -> selectedEnvId = null }) {
@@ -865,6 +908,48 @@ fun MapScreen(
             modifier = Modifier.align(Alignment.BottomStart)
                 .padding(start = 12.dp, bottom = with(density) { bottomCardHeight.toDp() } + 4.dp)
                 .background(palette.glass.copy(alpha = 0.85f), MaterialTheme.shapes.extraSmall).padding(horizontal = 6.dp, vertical = 1.dp),
+        )
+    }
+
+    if (pendingDelete.isNotEmpty()) {
+        val records = pendingDelete
+        val auto = records.count { it.autoCaptured }
+        AlertDialog(
+            onDismissRequest = { if (!deleting) pendingDelete = emptyList() },
+            title = { Text("删除 ${records.size} 个采集点？", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Column {
+                    Text("手动 ${records.size - auto} 个 · 自动 $auto 个。删除后无法恢复。点击记录可返回地图核对位置。")
+                    LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                        itemsIndexed(records, key = { _, e -> e.id }) { _, e ->
+                            Column(Modifier.fillMaxWidth().clickable(enabled = !deleting) {
+                                pendingDelete = emptyList()
+                                batch = records.mapTo(mutableSetOf()) { it.id }
+                                selectedEnvId = null
+                                onCenter(CenterRequest(e.position, 18.0))
+                            }.padding(vertical = 10.dp)) {
+                                Text(e.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("${if (e.autoCaptured) "自动" else "手动"} · ${formatTime(e.createdAt, "MM-dd HH:mm:ss")}", style = MaterialTheme.typography.bodySmall)
+                                Text(String.format(java.util.Locale.ROOT, "%.6f, %.6f", e.position.lat, e.position.lon), color = MaterialTheme.colorScheme.primary)
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            },
+            dismissButton = { TextButton(enabled = !deleting, onClick = { pendingDelete = emptyList() }) { Text("取消") } },
+            confirmButton = {
+                TextButton(enabled = !deleting, onClick = {
+                    deleting = true
+                    val ids = records.mapTo(mutableSetOf()) { it.id }
+                    vm.run<Unit>("已删除 ${ids.size} 个采集点", onDone = {
+                        deleting = false
+                        pendingDelete = emptyList()
+                        batch = null
+                        selectedEnvId = null
+                    }, onError = { deleting = false }) { delete(RecordKind.ENVIRONMENTS, ids) }
+                }) { Text("确认删除", color = MaterialTheme.colorScheme.error) }
+            },
         )
     }
 

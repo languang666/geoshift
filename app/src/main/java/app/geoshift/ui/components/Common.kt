@@ -613,6 +613,7 @@ fun formatEnvironmentDetails(e: app.geoshift.data.EnvironmentRecord): String = b
     appendLine("基站 ${e.cells.size} 个")
     e.cells.forEach { c ->
         val metrics = app.geoshift.data.formatCellMetrics(c.type, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.dbm)
+        if (c.replayMnc != c.mnc) appendLine("  小区上报 460-${c.mnc} · 模拟 460-${c.replayMnc}")
         appendLine("· ${c.type} · $metrics${if (c.registered) " · 已注册" else " · 邻区"}")
     }
     appendLine()

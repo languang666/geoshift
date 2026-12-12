@@ -47,6 +47,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.os.SystemClock
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import app.geoshift.core.RadioSignal
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +75,14 @@ import app.geoshift.data.CellPreset
 import app.geoshift.data.ConsistencyWarning
 import app.geoshift.data.Geoshift
 import app.geoshift.data.RecordKind
+import app.geoshift.data.Record
+import app.geoshift.data.UserError
+import app.geoshift.data.Validate
+import app.geoshift.data.wifiModes
+import app.geoshift.data.modeLabel
+import app.geoshift.data.editedWifi
+import app.geoshift.data.cellGroup
+import app.geoshift.data.wifiGroup
 import app.geoshift.data.ScanRow
 import app.geoshift.data.ScannedCell
 import app.geoshift.data.ScannedWifi
@@ -258,11 +274,22 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
     var creating by remember { mutableStateOf<WifiDraft?>(null) }
     var deleting by remember { mutableStateOf<WifiPreset?>(null) }
     var scan by remember { mutableStateOf<List<ScanRow<ScannedWifi>>?>(null) }
+    var groupOpen by remember { mutableStateOf(false) }
     var showWifiList by remember { mutableStateOf(false) }
     var pendingWifiAction by remember { mutableStateOf<Pair<List<ConsistencyWarning>, () -> Unit>?>(null) }
     val status = s.reports["wifi"]
     val wifiList = r.wifiScan.ifEmpty { listOfNotNull(r.wifi) }
     val primary = r.wifi ?: wifiList.firstOrNull()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var sampleTime by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(lifecycle, r.wifiEnabled, primary != null) {
+        if (r.wifiEnabled && primary != null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                sampleTime = SystemClock.elapsedRealtime()
+                delay(1_000L)
+            }
+        }
+    }
 
     fun runWithWifiCheck(wifiCount: Int, action: () -> Unit) {
         vm.run<List<ConsistencyWarning>>(onDone = { warnings ->
@@ -280,8 +307,9 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                 checked = r.wifiEnabled,
                 current = primary?.let {
                     val ssidText = it.ssid.ifBlank { "隐藏网络" }
-                    if (wifiList.size > 1) "$ssidText · ${it.bssid} 等 ${wifiList.size} 个热点"
-                    else "$ssidText · ${it.bssid}"
+                    val live = if (r.wifiEnabled) " · ${RadioSignal.wifiRssi(it, r.noiseSeed, sampleTime)} dBm" else ""
+                    val count = if (wifiList.size > 1) " · 共 ${wifiList.size} 个热点" else ""
+                    "$ssidText$live · ${it.bssid}$count"
                 },
                 status = status?.let { "${if (it.ok) "系统已替换" else "出现错误"} · ${it.detail}" },
                 statusOk = status?.ok ?: true,
@@ -311,7 +339,7 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                                 Column(Modifier.fillMaxWidth().padding(start = 60.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
                                     Text(w.ssid.ifBlank { "隐藏网络" }, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        "${w.bssid} · ${w.rssi} dBm · ${w.frequency} MHz",
+                                        "${w.bssid} · ${if (r.wifiEnabled) RadioSignal.wifiRssi(w, r.noiseSeed, sampleTime) else w.rssi} dBm · ${w.frequency} MHz",
                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -322,21 +350,38 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
         }
-        item { SectionTitle("预设 · 点击应用") }
+        item {
+            TextButton(onClick = {
+                if (s.wifiPresets.size < 2) vm.toast("请先添加至少两个预设") else groupOpen = true
+            }, modifier = Modifier.fillMaxWidth()) { Text("组合多个热点") }
+            SectionTitle("预设 · 点击单独应用")
+        }
         if (s.wifiPresets.isEmpty()) item { EmptyState(Icons.Rounded.Wifi, "没有Wi-Fi预设", "点击「扫描」添加或一键模拟附近全部网络，也可手动创建") }
         items(s.wifiPresets, key = { it.id }) { p ->
-            PresetItem(Icons.Rounded.Wifi, p.name, "${p.ssid} · ${p.bssid}",
-                active = r.wifiEnabled && (r.wifiPresetId == p.id || (r.wifiPresetId.isEmpty() && wifiList.size <= 1 && r.wifi?.bssid.equals(p.bssid, true) && r.wifi?.ssid == p.ssid)),
+            PresetItem(Icons.Rounded.Wifi, p.name, "${p.ssid} · ${p.bssid} · ${p.spec.frequency} MHz" +
+                (p.spec.radio?.modeLabel()?.let { " · 802.11$it" } ?: ""),
+                active = r.wifiEnabled && p.spec in wifiList,
                 onApply = { runWithWifiCheck(1) { vm.run("${p.name} 的Wi-Fi设置已应用") { applyWifiPreset(p.id) } } },
                 onEdit = { editing = p }, onDelete = { deleting = p })
         }
     }
 
+    if (groupOpen) GroupDialog(
+        "组合多个热点", "连接热点", "附近热点", s.wifiPresets,
+        remember(s.wifiPresets, wifiList) { wifiList.mapNotNull { w -> s.wifiPresets.find { it.spec == w }?.id } },
+        { "${it.ssid} · ${it.bssid} · ${it.spec.frequency} MHz" }, { groupOpen = false },
+    ) { chosen ->
+        val group = wifiGroup(chosen)
+        groupOpen = false
+        runWithWifiCheck(group.size) {
+            vm.run("已模拟 ${group.size} 个热点") { applyWifiGroup(chosen.map { it.id }) }
+        }
+    }
     val form = editing?.let { WifiDraft(it.name, it.ssid, it.bssid, it.scan) } ?: creating
     if (form != null) {
-        WifiDialog(form, title = if (editing != null) "编辑Wi-Fi" else "添加Wi-Fi", onDismiss = { editing = null; creating = null }) { name, ssid, bssid ->
+        WifiDialog(form, title = if (editing != null) "编辑Wi-Fi" else "添加Wi-Fi", onDismiss = { editing = null; creating = null }) { name, ap ->
             val id = editing?.id
-            vm.run(if (id != null) "预设已更新" else "预设已添加") { saveWifiPreset(name, ssid, bssid, id, form.scan) }
+            vm.run(if (id != null) "预设已更新" else "预设已添加", onDone = { _: String -> editing = null; creating = null }) { saveWifiPreset(name, ap.ssid, ap.bssid, id, ap) }
         }
     }
     deleting?.let { p ->
@@ -377,23 +422,53 @@ fun WifiScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun WifiDialog(initial: WifiDraft, title: String, onDismiss: () -> Unit, onSave: (String, String, String) -> Unit) {
+private fun WifiDialog(initial: WifiDraft, title: String, onDismiss: () -> Unit, onSave: (String, ScannedWifi) -> Unit) {
     var name by remember { mutableStateOf(initial.name) }
     var ssid by remember { mutableStateOf(initial.ssid) }
     var bssid by remember { mutableStateOf(initial.bssid) }
+    var frequency by remember { mutableStateOf(initial.scan?.frequency ?: 2437) }
+    var mode by remember { mutableStateOf(initial.scan?.radio?.modeLabel()) }
+    var rssi by remember { mutableStateOf((initial.scan?.rssi ?: -48).toString()) }
+    var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(ssid, { ssid = it }, label = { Text("SSID") }, placeholder = { Text("输入Wi-Fi名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(bssid, { bssid = it }, label = { Text("BSSID") }, placeholder = { Text("例如 aa:bb:cc:dd:ee:ff") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("频段 · $frequency MHz", style = MaterialTheme.typography.labelLarge)
+                val bands = listOf(2437, 5180) + listOfNotNull(initial.scan?.frequency?.takeIf { it >= 5925 })
+                val band = when { frequency >= 5925 -> 2; frequency >= 4900 -> 1; else -> 0 }
+                Segmented(listOf("2.4 GHz", "5 GHz", "6 GHz").take(bands.size), band) { index ->
+                    if (index != band) {
+                        val original = initial.scan?.frequency
+                        frequency = if (original != null && wifiModes(original) == wifiModes(bands[index])) original else bands[index]
+                        if (mode !in wifiModes(frequency)) mode = null
+                    }
+                }
+                Text("Wi-Fi 标准 · ${mode?.let { "802.11$it" } ?: "未指定"}", style = MaterialTheme.typography.labelLarge)
+                Column {
+                    (listOf<String?>(null) + wifiModes(frequency)).chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { value ->
+                                FilterChip(selected = mode == value, onClick = { mode = value },
+                                    modifier = Modifier.weight(1f), label = { Text(value ?: "默认") })
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(rssi, { rssi = it }, label = { Text("信号强度（dBm）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                onSave(name.ifBlank { ssid.ifBlank { "未命名网络" } }, ssid, bssid); onDismiss()
+                try {
+                    val ap = editedWifi(initial.scan, ssid, bssid, frequency, mode, rssi.toIntOrNull() ?: 1)
+                    onSave(Validate.name(name.ifBlank { ssid }), ap)
+                } catch (e: UserError) { error = e.message }
             }) { Text("保存") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
@@ -409,6 +484,7 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
     var creating by remember { mutableStateOf<CellDraft?>(null) }
     var deleting by remember { mutableStateOf<CellPreset?>(null) }
     var scan by remember { mutableStateOf<List<ScanRow<ScannedCell>>?>(null) }
+    var groupOpen by remember { mutableStateOf(false) }
     var showCellList by remember { mutableStateOf(false) }
     var pendingCellAction by remember { mutableStateOf<Pair<List<ConsistencyWarning>, () -> Unit>?>(null) }
     val status = s.reports["phone"] ?: s.reports["callbacks"]
@@ -473,17 +549,33 @@ fun CellScreen(s: AppState, vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
         }
-        item { SectionTitle("基站预设 · 点击应用") }
+        item {
+            TextButton(onClick = {
+                if (s.cellPresets.size < 2) vm.toast("请先添加至少两个预设") else groupOpen = true
+            }, modifier = Modifier.fillMaxWidth()) { Text("组合主小区与邻区") }
+            SectionTitle("预设 · 点击单独应用")
+        }
         if (s.cellPresets.isEmpty()) item { EmptyState(Icons.Rounded.CellTower, "没有基站预设", "点击「扫描」可添加或一键模拟全部基站小区，也可手动添加基站预设") }
         items(s.cellPresets, key = { it.id }) { p ->
             PresetItem(Icons.Rounded.CellTower, p.name,
                 "${p.cell.type} · ${formatCellDetail(p.cell)}",
-                active = r.cellEnabled && r.cellPresetId == p.id,
+                active = r.cellEnabled && r.cells.any { p.cell.copy(registered = it.registered) == it },
                 onApply = { runWithCellCheck(listOf(p.cell)) { vm.run("${p.name} 的基站设置已应用") { applyCellPreset(p.id) } } },
                 onEdit = { editing = p }, onDelete = { deleting = p })
         }
     }
 
+    if (groupOpen) GroupDialog(
+        "组合主小区与邻区", "主小区", "邻区", s.cellPresets,
+        remember(s.cellPresets, r.cells) { r.cells.mapNotNull { c -> s.cellPresets.find { it.cell.copy(registered = c.registered) == c }?.id } },
+        { "${it.cell.type} · ${formatCellDetail(it.cell)}" }, { groupOpen = false },
+    ) { chosen ->
+        val group = cellGroup(chosen, Build.VERSION.SDK_INT)
+        groupOpen = false
+        runWithCellCheck(group) {
+            vm.run("已模拟主小区和 ${group.size - 1} 个邻区") { applyCellGroup(chosen.map { it.id }) }
+        }
+    }
     val form = editing?.let { CellDraft.of(it.name, it.cell) } ?: creating
     if (form != null) {
         val id = editing?.id
@@ -645,8 +737,53 @@ private data class CellDraft(
         fun of(name: String, c: CellSpec) = CellDraft(name, c.type.name, c.mcc, c.mnc, c.area.toString(), c.cid.toString(),
             c.pci.toString(), c.channel.toString(), c.dbm.toString(), c.registered)
 
-        fun scanned(name: String, c: ScannedCell) = CellDraft(name, c.type, c.mcc.ifEmpty { "460" }, c.mnc.ifEmpty { "00" },
+        fun scanned(name: String, c: ScannedCell) = CellDraft(name, c.type, c.mcc.ifEmpty { "460" }, c.replayMnc.ifEmpty { "00" },
             c.area?.toString().orEmpty(), c.cid?.toString().orEmpty(), (c.pci ?: 0).toString(), (c.channel ?: 0).toString(),
             c.dbm.toString(), c.registered)
     }
+}
+
+@Composable
+private fun <T : Record> GroupDialog(
+    title: String, primary: String, other: String, presets: List<T>, initial: List<String>,
+    details: (T) -> String, onDismiss: () -> Unit, onApply: (List<T>) -> Unit,
+) {
+    var ids by remember { mutableStateOf(initial) }
+    val byId = remember(presets) { presets.associateBy { it.id } }
+    val chosen = ids.mapNotNull(byId::get)
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column {
+                Text("第一个选中的预设作为$primary，其余作为$other。再次点击可取消选择。", style = MaterialTheme.typography.bodySmall)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(presets, key = { it.id }) { p ->
+                        val active = p.id in ids
+                        Row(Modifier.fillMaxWidth().clickable {
+                            error = null
+                            ids = if (active) ids - p.id else ids + p.id
+                        }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(checked = active, onCheckedChange = null)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(details(p), style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (chosen.firstOrNull()?.id == p.id) Text(primary, color = MaterialTheme.colorScheme.primary)
+                            else TextButton(onClick = { ids = listOf(p.id) + (ids - p.id); error = null }) { Text("设为$primary") }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = chosen.isNotEmpty(), onClick = {
+                try { onApply(chosen) } catch (e: UserError) { error = e.message }
+            }) { Text("应用（${chosen.size}）") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
