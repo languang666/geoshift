@@ -2,7 +2,7 @@
 
 **主页与下载：<https://languang666.github.io/geoshift/>**（国内可选加速下载）
 
-**[3.8.2 RC4 与 Motion 1.1.2](https://github.com/languang666/geoshift/releases/tag/v3.8.2-rc.4)** 修复 Wi-Fi 扫描结果空指针、双卡主小区选择和手动卫星开关残留。支持单条及批量导出环境记录。[操作与验证记录](docs/reviews/2026-12-12-geoshift-3.8.2-rc4.md)。
+**[3.8.2 稳定版与 Motion 1.1.2](https://github.com/languang666/geoshift/releases/tag/v3.8.2)** 修复 Wi-Fi 扫描结果空指针、双卡主小区选择和手动卫星开关残留。支持单条及批量导出环境记录。[操作与验证记录](docs/reviews/2026-12-12-geoshift-3.8.2-rc4.md)。
 
 **3.8.1** 修复停止采集后仍可能写入、Wi-Fi 扫描结果过旧和摇杆锁定影响路线继续的问题。历史环境点可在地图完整查看，备份导入会提示文件夹超限，环境重命名支持单行横向滚动。详见 [3.8.1 验证记录](docs/reviews/2026-12-07-geoshift-3.8.1-stability.md)。
 
