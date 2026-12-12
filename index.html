@@ -157,7 +157,7 @@
       <div class="preview">
         <div class="wrap">
           <strong>预览版 3.8.2 RC4</strong><span>修复 Wi-Fi 扫描异常和运营商错配，支持批量导出环境。</span
-          ><a href="https://github.com/languang666/geoshift/releases/tag/v3.8.2-rc.4">查看预览版 ↗</a>
+          ><a href="#preview-download">下载预览版 ↓</a>
         </div>
       </div>
       <section id="features">
@@ -354,12 +354,19 @@
                 >
               </div>
             </div>
-            <div class="line file">
+            <div class="line file" id="preview-download">
               <div>
                 <h3>Geoshift 预览版<span>3.8.2 RC4</span></h3>
-                <p>包含 Motion 1.1.2 下载。试用前建议先导出备份。</p>
+                <p>试用前请导出备份。旧记录缺少的无线参数需重新采集。</p>
+                <p>
+                  <a href="https://github.com/languang666/geoshift/releases/tag/v3.8.2-rc.4">更新说明与 Motion 1.1.2 ↗</a>
+                  · <a href="https://github.com/languang666/geoshift/blob/v3.8.2-rc.4/docs/reviews/2026-12-12-geoshift-3.8.2-rc4.md">测试记录 ↗</a>
+                </p>
               </div>
-              <a href="https://github.com/languang666/geoshift/releases/tag/v3.8.2-rc.4">预览版说明与下载 ↗</a>
+              <div class="cta extra" aria-label="RC4 主程序下载" role="group">
+                <a class="btn js-preview-cn" href="https://ghfast.top/https://github.com/languang666/geoshift/releases/download/v3.8.2-rc.4/Geoshift-3.8.2-rc.4.apk">RC4 国内加速</a>
+                <a class="btn js-preview-gh" href="https://github.com/languang666/geoshift/releases/download/v3.8.2-rc.4/Geoshift-3.8.2-rc.4.apk">RC4 直连</a>
+              </div>
             </div>
           </div>
         </div>
@@ -582,6 +589,9 @@
           });
           set(".js-gh", function (a) {
             a.href = state.apk;
+          });
+          set(".js-preview-cn", function (a) {
+            a.href = proxy + document.querySelector(".js-preview-gh").href;
           });
           set(".js-motion-cn", function (a) {
             a.href = proxy + state.motion;
