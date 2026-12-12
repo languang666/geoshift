@@ -33,12 +33,15 @@ fun httpText(url: String, allowStatus: Int = -1, maxBytes: Int = 8 * 1024 * 1024
     httpTextSync(url, allowStatus, maxBytes, null) {}
 
 /** Cancellable coroutine variant of [httpText] that disconnects the socket immediately on cancellation. */
-suspend fun httpTextSuspend(url: String, allowStatus: Int = -1, maxBytes: Int = 8 * 1024 * 1024): String =
+suspend fun httpTextSuspend(
+    url: String, allowStatus: Int = -1, maxBytes: Int = 8 * 1024 * 1024,
+    connectMs: Int = 8000, readMs: Int = 15000,
+): String =
     withContext(Dispatchers.IO) {
         val connRef = AtomicReference<HttpURLConnection?>()
         val handle = currentCoroutineContext()[Job]?.invokeOnCompletion { connRef.get()?.disconnect() }
         try {
-            httpTextSync(url, allowStatus, maxBytes, connRef) { currentCoroutineContext().ensureActive() }
+            httpTextSync(url, allowStatus, maxBytes, connRef, connectMs, readMs) { currentCoroutineContext().ensureActive() }
         } finally {
             handle?.dispose()
         }
@@ -112,13 +115,12 @@ private fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
 
 /** Keyless search (Photon) and address lookup (Nominatim) on OpenStreetMap data. */
 object OpenGeocoder {
-    private var lastNominatim = 0L
+    private val rateLimit = AddressRateLimit()
 
     internal val keyless = KeylessSearch(
         photon = { query, near -> parsePhoton(searchText(photonUrl(query, near))) },
         fallback = { query ->
-            val wait = reserveNominatimSlotMs()
-            if (wait > 0) Thread.sleep(wait)
+            awaitSlot { Thread.sleep(it) }
             val url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&accept-language=zh-CN,zh,en&q=${enc(query)}"
             parseNominatim(searchText(url))
         },
@@ -164,16 +166,16 @@ object OpenGeocoder {
         return places
     }
 
-    private fun reserveNominatimSlotMs(): Long = synchronized(this) {
-        val now = android.os.SystemClock.elapsedRealtime()
-        val slot = maxOf(now, lastNominatim + 1100L)
-        lastNominatim = slot
-        slot - now
+    private inline fun awaitSlot(wait: (Long) -> Unit) {
+        while (true) {
+            val remaining = rateLimit.waitMs(android.os.SystemClock.elapsedRealtime())
+            if (remaining == 0L) return
+            wait(remaining)
+        }
     }
 
     fun reverse(p: LatLon): String {
-        val wait = reserveNominatimSlotMs()
-        if (wait > 0) Thread.sleep(wait)
+        awaitSlot { Thread.sleep(it) }
         val raw = runCatching {
             httpText(String.format(Locale.ROOT,
                 "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=zh-CN,zh,en&lat=%.6f&lon=%.6f", p.lat, p.lon))
@@ -182,11 +184,11 @@ object OpenGeocoder {
     }
 
     suspend fun reverseSuspend(p: LatLon): String {
-        val wait = reserveNominatimSlotMs()
-        if (wait > 0) delay(wait)
+        awaitSlot { delay(it) }
         val raw = try {
             httpTextSuspend(String.format(Locale.ROOT,
-                "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=zh-CN,zh,en&lat=%.6f&lon=%.6f", p.lat, p.lon))
+                "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=zh-CN,zh,en&lat=%.6f&lon=%.6f", p.lat, p.lon),
+                maxBytes = 256 * 1024, connectMs = 3000, readMs = 4000)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -195,14 +197,36 @@ object OpenGeocoder {
         return parseReverse(raw)
     }
 
-    private fun parseReverse(raw: String): String {
+    internal fun parseReverse(raw: String): String {
         val json = runCatching { JSONObject(raw) }.getOrNull() ?: return ""
-        val a = json.optJSONObject("address") ?: return json.optString("display_name")
-        // Chinese order, largest area first.
-        val parts = listOf("state", "city", "county", "district", "suburb", "town", "village", "road", "house_number")
-            .map { a.optString(it).trim() }.filter { it.isNotEmpty() }.distinct()
-        val place = json.optString("name").trim()
-        return (parts + listOfNotNull(place.takeIf { it.isNotEmpty() && it !in parts })).joinToString("").ifEmpty { json.optString("display_name") }
+        if (json.has("error")) return ""
+        fun JSONObject.field(key: String) = if (isNull(key)) "" else optString(key).trim()
+        val full = json.field("display_name")
+        val a = json.optJSONObject("address") ?: return full
+        val country = a.field("country_code")
+        // Preserve the provider's local order and separators outside Chinese addresses.
+        if (country.isNotEmpty() && !country.equals("cn", true) && full.isNotEmpty()) return full
+        fun fields(vararg keys: String) = keys.map { a.field(it) }.filter { it.isNotBlank() }
+        val region = fields("province", "state", "prefecture", "city", "municipality")
+        val district = fields("city_district", "county", "district", "borough")
+        val local = fields("town", "township", "suburb", "village", "quarter", "neighbourhood", "residential")
+        val street = listOf("road", "pedestrian", "footway", "path")
+            .firstNotNullOfOrNull { a.field(it).ifBlank { null } }.orEmpty()
+        val number = a.field("house_number")
+        val name = json.field("name").ifBlank { a.field("building") }
+        // A municipality can occur twice in display_name, with an otherwise missing district between.
+        val missingDistrict = if (district.isEmpty() && country.equals("cn", true)) {
+            full.split(',').map { it.trim() }.asReversed()
+                .dropWhile { it !in region }
+                .takeWhile { it !in local && it != street && it != name && it != number }
+                .firstOrNull { it !in region && !it.endsWith("小区") && (it.endsWith("区") || it.endsWith("县")) }
+        } else null
+        val parts = (region + district + listOfNotNull(missingDistrict) + local + listOf(street, number))
+            .filter { it.isNotBlank() }.distinct()
+        if (street.isBlank() && number.isBlank() && name.isBlank() && full.isNotEmpty()) return full
+        val base = parts.joinToString("")
+        if (name.isBlank() || name in parts) return base.ifBlank { full }
+        return if (number.lastOrNull()?.isDigit() == true) "$base · $name" else base + name
     }
 
     private fun address(props: JSONObject, name: String): String {

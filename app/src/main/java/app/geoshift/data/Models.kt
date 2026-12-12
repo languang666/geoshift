@@ -670,7 +670,10 @@ data class Capabilities(
 data class Framework(val name: String, val version: String, val api: Int, val scope: List<String>, val remote: Boolean)
 
 /** A place from search. */
-data class Place(val name: String, val address: String, val position: LatLon)
+data class Place(val name: String, val address: String, val position: LatLon, val coordinateOnly: Boolean = false) {
+    // A coordinate label is a search hint, never a resolved address.
+    val presetAddress: String get() = if (coordinateOnly) "" else address.ifBlank { name }
+}
 
 /** A row of a real Wi-Fi or cell scan, for pickers. */
 data class ScanRow<T>(val title: String, val subtitle: String, val value: T)

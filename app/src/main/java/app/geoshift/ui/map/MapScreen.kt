@@ -136,8 +136,8 @@ fun MapScreen(
     var selectedEnvId by remember { mutableStateOf<String?>(null) }
     var envDetail by remember { mutableStateOf<String?>(null) }
     var pendingEnvApply by remember { mutableStateOf<Pair<String, List<ConsistencyWarning>>?>(null) }
-    var address by remember { mutableStateOf("") }
-    var addressLoading by remember { mutableStateOf(false) }
+    var preset by remember { mutableStateOf("") }
+    var addressRequest by remember { mutableIntStateOf(0) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var editingRouteId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingRouteName by rememberSaveable { mutableStateOf("") }
@@ -168,6 +168,12 @@ fun MapScreen(
     val sdk = vm.engine.amapSdk
     val sdkKey by vm.engine.store.sdkKey.collectAsStateWithLifecycle()
     val sdkKeyRevision by vm.engine.sdkKeyRevision.collectAsStateWithLifecycle()
+    // A new selection, retry or provider owns its own state, including repeated taps on the same point.
+    var resolvedAddress by remember(selected, addressRequest, sdkKey, sdkKeyRevision, s.settings.privacyAccepted) {
+        mutableStateOf<String?>(null)
+    }
+    val address = preset.ifBlank { resolvedAddress.orEmpty() }
+    val addressLoading = selected != null && s.settings.privacyAccepted && preset.isBlank() && resolvedAddress == null
     val sdkStyleId by vm.engine.store.sdkStyleId.collectAsStateWithLifecycle()
     val realPosition by vm.engine.realPosition.collectAsStateWithLifecycle()
 
@@ -358,9 +364,9 @@ fun MapScreen(
     val editLength = remember(editRoute) { Geo.routeLength(editRoute) }
 
     // Address of the simulated position for the status card (cancellable, skipped off-tab or during joystick drag).
-    var simAddress by remember { mutableStateOf("") }
+    var simAddress by remember(r.position, sdkKey, sdkKeyRevision) { mutableStateOf("") }
     val showSimAddress = s.settings.privacyAccepted && !lowPerformanceMode && !r.routeMode
-    LaunchedEffect(r.position, r.joystick, visible, showSimAddress) {
+    LaunchedEffect(r.position, r.joystick, visible, showSimAddress, sdkKey, sdkKeyRevision) {
         if (!showSimAddress) { simAddress = ""; return@LaunchedEffect }
         if (!visible || r.joystick) return@LaunchedEffect
         val p = r.position
@@ -372,30 +378,19 @@ fun MapScreen(
     }
 
     // Reverse-geocode the selected point (cancellable on new tap, shows loading indicator while fetching).
-    LaunchedEffect(selected, s.settings.privacyAccepted) {
-        val p = selected
-        if (p == null || !s.settings.privacyAccepted) {
-            addressLoading = false
-            return@LaunchedEffect
-        }
-        if (address.isNotEmpty()) {
-            addressLoading = false
-            return@LaunchedEffect
-        }
-        addressLoading = true
-        val resolved = withContext(Dispatchers.IO) { vm.engine.reverseGeocodeSuspend(p) }
-        if (selected == p) {
-            address = resolved
-            addressLoading = false
-        }
+    LaunchedEffect(selected, addressRequest, sdkKey, sdkKeyRevision, s.settings.privacyAccepted) {
+        val p = selected ?: return@LaunchedEffect
+        if (!s.settings.privacyAccepted || preset.isNotBlank()) return@LaunchedEffect
+        if (sdkKey.isBlank()) delay(250)
+        resolvedAddress = withContext(Dispatchers.IO) { vm.engine.reverseGeocodeSuspend(p) }
     }
 
     fun select(p: LatLon, presetAddress: String = "") {
         if (batch != null) return
         selected = p
         selectedEnvId = null
-        address = presetAddress
-        addressLoading = presetAddress.isEmpty() && s.settings.privacyAccepted
+        addressRequest++
+        preset = presetAddress
         searchGeneration++
         searching = false
         results = emptyList()
@@ -588,7 +583,7 @@ fun MapScreen(
                                         onCenter(CenterRequest(place.position, 16.0))
                                         vm.toast("已添加第 ${draft.size} 个点：${place.name}")
                                     } else {
-                                        select(place.position, presetAddress = place.address.ifEmpty { place.name })
+                                        select(place.position, presetAddress = place.presetAddress)
                                         onCenter(CenterRequest(place.position, 16.0))
                                     }
                                 }.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -837,8 +832,10 @@ fun MapScreen(
                 )
                 1 -> if (sel != null) PreviewCard(
                     point = sel,
-                    address = address,
+                    address = if (sdkKey.isBlank() && preset.isBlank() && address.isNotBlank()) "附近参考 · $address" else address,
                     addressLoading = addressLoading,
+                    onRetryAddress = if (s.settings.privacyAccepted) ({ addressRequest++ }) else null,
+                    onSetupKey = onOpenAmapKey.takeIf { sdkKey.isBlank() && s.settings.privacyAccepted },
                     distance = Geo.distance(sel, r.position),
                     running = r.enabled,
                     animate = !lowPerformanceMode,

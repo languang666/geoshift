@@ -31,6 +31,7 @@ import app.geoshift.data.net.AmapSdk
 import app.geoshift.data.net.ElevationLookup
 import app.geoshift.data.net.IpLocator
 import app.geoshift.data.net.OpenGeocoder
+import app.geoshift.data.net.keylessAddress
 import app.geoshift.data.net.RoadRouter
 import app.geoshift.service.AutoCaptureService
 import app.geoshift.service.JoystickService
@@ -1270,7 +1271,7 @@ class Geoshift private constructor(context: Context) {
     fun search(query: String, near: LatLon? = null): List<Place> {
         COORDINATES.find(query)?.let { m ->
             val p = LatLon(m.groupValues[1].toDouble(), m.groupValues[2].toDouble())
-            if (p.valid) return listOf(Place(String.format(Locale.ROOT, "%.6f, %.6f", p.lat, p.lon), "坐标（WGS-84）", p))
+            if (p.valid) return listOf(Place(String.format(Locale.ROOT, "%.6f, %.6f", p.lat, p.lon), "坐标（WGS-84）", p, coordinateOnly = true))
         }
         val q = query.trim()
         if (q.isEmpty() || q.length > 200) fail("请输入 1–200 字的地点关键词。")
@@ -1285,7 +1286,9 @@ class Geoshift private constructor(context: Context) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>) = size > 200
     }
 
-    private fun addressKey(p: LatLon) = String.format(Locale.ROOT, "%.5f,%.5f", p.lat, p.lon)
+    private fun addressKey(p: LatLon) = String.format(
+        Locale.ROOT, "%d:%b:%.5f,%.5f", sdkKeyRevision.value, amap.ready, p.lat, p.lon,
+    )
 
     /**
      * Cancellable suspend version of [reverseGeocode]: uses coroutine [delay] between retries so
@@ -1295,6 +1298,11 @@ class Geoshift private constructor(context: Context) {
         if (!store.settings.value.privacyAccepted) return ""
         val key = addressKey(p)
         synchronized(addressCache) { addressCache[key] }?.let { return it }
+        if (!amap.ready) {
+            val result = scope.keylessAddress { OpenGeocoder.reverseSuspend(p) }
+            if (result.isNotBlank()) synchronized(addressCache) { addressCache[key] = result }
+            return result
+        }
         var result = ""
         for (attempt in 0 until 3) {
             if (attempt > 0) delay(1500L * attempt)

@@ -65,6 +65,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -162,11 +163,12 @@ fun MockScreen(
     var autoCaptureDialog by remember { mutableStateOf(false) }
     var originalPosition by remember { mutableStateOf<LatLon?>(null) }
     var diagnostics by rememberSaveable { mutableStateOf(false) }
-    var currentAddress by remember { mutableStateOf("") }
+    val keyRevision by vm.engine.sdkKeyRevision.collectAsStateWithLifecycle()
+    var currentAddress by remember(r.position, keyRevision) { mutableStateOf("") }
     val issues = readinessIssues(s)
 
     val showAddress = s.settings.privacyAccepted && !s.settings.lowPerformanceMode && (!r.enabled || !r.routeMode)
-    LaunchedEffect(r.position, showAddress) {
+    LaunchedEffect(r.position, showAddress, keyRevision) {
         if (showAddress) {
             val target = r.position
             delay(500)

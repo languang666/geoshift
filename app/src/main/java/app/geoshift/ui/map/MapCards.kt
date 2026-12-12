@@ -300,6 +300,8 @@ internal fun PreviewCard(
     point: LatLon,
     address: String,
     addressLoading: Boolean,
+    onRetryAddress: (() -> Unit)?,
+    onSetupKey: (() -> Unit)?,
     distance: Double,
     running: Boolean,
     animate: Boolean = true,
@@ -318,6 +320,7 @@ internal fun PreviewCard(
                     when {
                         address.isNotEmpty() -> address
                         addressLoading -> "正在获取地址…"
+                        onRetryAddress != null -> "暂未获取到地址，可直接使用坐标"
                         else -> "未知地址"
                     },
                     style = MaterialTheme.typography.titleMedium,
@@ -327,6 +330,12 @@ internal fun PreviewCard(
                 )
                 Spacer(Modifier.size(4.dp))
                 CoordinateRow(point.lat, point.lon, style = MaterialTheme.typography.bodySmall, onCopied = onCopyCoord)
+                if (address.isBlank() && !addressLoading && onRetryAddress != null) {
+                    Row {
+                        TextButton(onClick = onRetryAddress) { Text("重试") }
+                        if (onSetupKey != null) TextButton(onClick = onSetupKey) { Text("设置高德 Key") }
+                    }
+                }
             }
             IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "关闭") }
         }
