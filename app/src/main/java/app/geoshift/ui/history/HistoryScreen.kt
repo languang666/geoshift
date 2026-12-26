@@ -121,6 +121,7 @@ import app.geoshift.ui.components.formatDistance
 import app.geoshift.ui.components.formatEnvironmentDetails
 import app.geoshift.ui.components.formatTime
 import app.geoshift.ui.map.EnvironmentMapPreview
+import app.geoshift.ui.map.RouteMapPreview
 import app.geoshift.ui.map.VectorMap
 import app.geoshift.ui.map.MapCamera
 import app.geoshift.data.DeviceRadioState
@@ -541,7 +542,7 @@ fun HistoryScreen(
     }
     sheet?.let { row ->
         ModalBottomSheet(onDismissRequest = { sheet = null }) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            Column {
                 Row(Modifier.padding(horizontal = 24.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconBadge(row.icon)
                     Spacer(Modifier.width(14.dp))
@@ -551,82 +552,106 @@ fun HistoryScreen(
                         Text("创建时间 ${formatTime(row.time)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Spacer(Modifier.size(12.dp))
                 val close = { sheet = null }
-                if (row.key == "routes") s.routes.firstOrNull { it.id == row.id }?.let { RoutePreview(it.points) }
-                val envRecord = if (row.key == "environments") s.environments.firstOrNull { it.id == row.id } else null
-                if (envRecord != null) {
-                    EnvironmentRadioStatus(envRecord, vm)
-                    EnvironmentMapPreview(
-                        position = envRecord.position,
-                        online = s.settings.privacyAccepted,
-                        dark = isDark(s.settings.theme),
-                        source = s.settings.mapSource,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                        onOpenFullMap = {
-                            close()
-                            onShowEnvironmentOnMap(envRecord)
-                        },
-                    )
+                val route = if (row.key == "routes") s.routes.firstOrNull { it.id == row.id } else null
+                if (route != null) {
+                    if (s.settings.privacyAccepted && route.points.size >= 2) {
+                        RouteMapPreview(
+                            points = route.points,
+                            online = true,
+                            dark = isDark(s.settings.theme),
+                            source = s.settings.mapSource,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                            onOpenFullMap = {
+                                close()
+                                vm.run("已选择路线", onDone = { _: Unit -> row.position?.let(onShowOnMap) }) { selectRoute(row.id) }
+                            },
+                        )
+                    } else {
+                        RoutePreview(route.points)
+                    }
                 }
-                when (row.key) {
-                    "locations" -> {
-                        val p = row.position!!
-                        SheetAction(Icons.Rounded.PlayArrow, "立即模拟此位置") {
-                            close(); vm.run("模拟定位已开启", onDone = { _: Unit -> onShowOnMap(p) }) { startPoint(p) }
-                        }
-                        SheetAction(Icons.Rounded.Map, "设为模拟位置并在地图查看") {
-                            close(); vm.run("已设为模拟位置", onDone = { _: Unit -> onShowOnMap(p) }) { setLocation(p) }
-                        }
-                        SheetAction(Icons.Rounded.Route, "设为路线模拟终点并在地图查看") {
-                            close(); onRouteEndOnMap(p)
-                        }
-                        SheetAction(Icons.Rounded.Edit, "重命名") { close(); rename = row }
+                Column(
+                    Modifier
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 24.dp),
+                ) {
+                    Spacer(Modifier.size(12.dp))
+                    val envRecord = if (row.key == "environments") s.environments.firstOrNull { it.id == row.id } else null
+                    if (envRecord != null) {
+                        EnvironmentRadioStatus(envRecord, vm)
+                        EnvironmentMapPreview(
+                            position = envRecord.position,
+                            online = s.settings.privacyAccepted,
+                            dark = isDark(s.settings.theme),
+                            source = s.settings.mapSource,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                            onOpenFullMap = {
+                                close()
+                                onShowEnvironmentOnMap(envRecord)
+                            },
+                        )
                     }
-                    "routes" -> {
-                        SheetAction(Icons.Rounded.PlayArrow, "开始路线模拟") {
-                            close(); vm.run("路线模拟开始", onDone = { _: Unit -> onGoMock() }) { startRoute(row.id) }
+                    when (row.key) {
+                        "locations" -> {
+                            val p = row.position!!
+                            SheetAction(Icons.Rounded.PlayArrow, "立即模拟此位置") {
+                                close(); vm.run("模拟定位已开启", onDone = { _: Unit -> onShowOnMap(p) }) { startPoint(p) }
+                            }
+                            SheetAction(Icons.Rounded.Map, "设为模拟位置并在地图查看") {
+                                close(); vm.run("已设为模拟位置", onDone = { _: Unit -> onShowOnMap(p) }) { setLocation(p) }
+                            }
+                            SheetAction(Icons.Rounded.Route, "设为路线模拟终点并在地图查看") {
+                                close(); onRouteEndOnMap(p)
+                            }
+                            SheetAction(Icons.Rounded.Edit, "重命名") { close(); rename = row }
                         }
-                        SheetAction(Icons.Rounded.Map, "选择此路线并在地图查看") {
-                            close(); vm.run("已选择路线", onDone = { _: Unit -> row.position?.let(onShowOnMap) }) { selectRoute(row.id) }
-                        }
-                        SheetAction(Icons.Rounded.Edit, "编辑路线（增删节点）") {
-                            close()
-                            s.routes.firstOrNull { it.id == row.id }?.let(onEditRoute)
-                        }
-                        SheetAction(Icons.Rounded.Download, "导出为 GPX 轨迹文件") {
-                            close()
-                            onExportGpx(row.id, row.name)
-                        }
-                    }
-                    else -> {
-                        SheetAction(Icons.Rounded.PlayArrow, "载入并开始模拟（位置、基站、Wi-Fi、卫星特征）") {
-                            close(); launchEnvironmentWithCheck(row.id)
-                        }
-                        SheetAction(Icons.Rounded.Upload, "导出此环境") {
-                            close()
-                            exportRecords(setOf(row.id))
-                        }
-                        if (envRecord != null) {
-                            SheetAction(Icons.Rounded.Map, "在地图中查看位置") {
-                                close(); onShowEnvironmentOnMap(envRecord)
+                        "routes" -> {
+                            SheetAction(Icons.Rounded.PlayArrow, "开始路线模拟") {
+                                close(); vm.run("路线模拟开始", onDone = { _: Unit -> onGoMock() }) { startRoute(row.id) }
+                            }
+                            SheetAction(Icons.Rounded.Map, "选择此路线并在地图查看") {
+                                close(); vm.run("已选择路线", onDone = { _: Unit -> row.position?.let(onShowOnMap) }) { selectRoute(row.id) }
+                            }
+                            SheetAction(Icons.Rounded.Edit, "编辑路线（增删节点）") {
+                                close()
+                                s.routes.firstOrNull { it.id == row.id }?.let(onEditRoute)
+                            }
+                            SheetAction(Icons.Rounded.Download, "导出为 GPX 轨迹文件") {
+                                close()
+                                onExportGpx(row.id, row.name)
                             }
                         }
-                        SheetAction(Icons.AutoMirrored.Rounded.DriveFileMove, "移动到文件夹") {
-                            close(); moveFolderIds = setOf(row.id)
-                        }
-                        SheetAction(Icons.Rounded.Edit, "重命名") { close(); rename = row }
-                        SheetAction(Icons.Rounded.Search, "查看详情") {
-                            close(); detail = envRecord?.let(::formatEnvironmentDetails)
+                        else -> {
+                            SheetAction(Icons.Rounded.PlayArrow, "载入并开始模拟（位置、基站、Wi-Fi、卫星特征）") {
+                                close(); launchEnvironmentWithCheck(row.id)
+                            }
+                            SheetAction(Icons.Rounded.Upload, "导出此环境") {
+                                close()
+                                exportRecords(setOf(row.id))
+                            }
+                            if (envRecord != null) {
+                                SheetAction(Icons.Rounded.Map, "在地图中查看位置") {
+                                    close(); onShowEnvironmentOnMap(envRecord)
+                                }
+                            }
+                            SheetAction(Icons.AutoMirrored.Rounded.DriveFileMove, "移动到文件夹") {
+                                close(); moveFolderIds = setOf(row.id)
+                            }
+                            SheetAction(Icons.Rounded.Edit, "重命名") { close(); rename = row }
+                            SheetAction(Icons.Rounded.Search, "查看详情") {
+                                close(); detail = envRecord?.let(::formatEnvironmentDetails)
+                            }
                         }
                     }
+                    SheetAction(Icons.Rounded.VerticalAlignTop, "置顶（排到第 1 位）") {
+                        close()
+                        sort = Sort.CUSTOM
+                        vm.run("已置顶") { moveRecordToTop(kindOf(row.key), row.id) }
+                    }
+                    SheetAction(Icons.Rounded.Delete, "删除", danger = true) { close(); confirmDelete = row }
                 }
-                SheetAction(Icons.Rounded.VerticalAlignTop, "置顶（排到第 1 位）") {
-                    close()
-                    sort = Sort.CUSTOM
-                    vm.run("已置顶") { moveRecordToTop(kindOf(row.key), row.id) }
-                }
-                SheetAction(Icons.Rounded.Delete, "删除", danger = true) { close(); confirmDelete = row }
             }
         }
     }
