@@ -217,7 +217,29 @@ data class CellSpec(
     /** Native TA index for LTE/GSM, microseconds for NR. Zero is a valid measurement. */
     val timingAdvance: Int? = null,
     val quality: CellQuality? = null,
-)
+    // 共享小区的 mcc/mnc 表示注册网，CellIdentity 则沿用采集到的广播网。
+    val broadcastPlmn: String = "",
+) {
+    internal val validBroadcast: String
+        get() = broadcastPlmn.takeIf { it.isNotEmpty() && registered && (type == CellType.LTE || type == CellType.NR) &&
+            mcc == "460" && sharedPlmn(it, mcc + mnc) }.orEmpty()
+
+    internal val identityMnc: String
+        get() = validBroadcast.drop(3).ifEmpty { mnc }
+}
+
+/** 仅已注册的小区能作为主小区。NSA 下优先选择唯一、可定位的 LTE 锚点。 */
+internal fun List<CellSpec>.primaryCell(): CellSpec? {
+    val serving = firstOrNull { it.registered && it.cid >= 0 } ?: firstOrNull { it.registered } ?: return null
+    if (serving.type != CellType.NR || serving.mcc.isBlank() || serving.mnc.isBlank()) return serving
+    return singleOrNull { it.registered && it.type == CellType.LTE && it.cid >= 0 && it.area >= 0 &&
+        it.mcc == serving.mcc && it.mnc == serving.mnc } ?: serving
+}
+
+internal fun List<CellSpec>.secondaryNr(primary: CellSpec?): CellSpec? {
+    if (primary?.type != CellType.LTE || primary.mcc.isBlank() || primary.mnc.isBlank()) return null
+    return singleOrNull { it.registered && it.type == CellType.NR && it.mcc == primary.mcc && it.mnc == primary.mnc }
+}
 
 internal fun CellType.validBandwidth(khz: Int?): Int? =
     khz?.takeIf { this == CellType.LTE && it in 1..20000 }
@@ -230,9 +252,18 @@ internal fun CellType.validTa(value: Int?): Int? = value?.takeIf {
     }
 }
 
+internal val chinaMobileMncs = setOf("00", "02", "04", "07", "08")
+
+internal fun sharedPlmn(broadcast: String, registration: String): Boolean = when (registration) {
+    "46011" -> broadcast == "46001"
+    "46001" -> broadcast == "46011"
+    "46015" -> broadcast.startsWith("460") && broadcast.drop(3) in chinaMobileMncs
+    else -> broadcast == "46015" && registration.startsWith("460") && registration.drop(3) in chinaMobileMncs
+}
+
 /** The UI and Android network state must resolve the same PLMN to the same name. */
 internal fun carrierName(mcc: String, mnc: String): String? = if (mcc != "460") null else when (mnc) {
-    "00", "02", "04", "07", "08" -> "中国移动"
+    in chinaMobileMncs -> "中国移动"
     "01", "06", "09" -> "中国联通"
     "03", "05", "11" -> "中国电信"
     "15" -> "中国广电"

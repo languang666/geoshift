@@ -41,8 +41,27 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
+/** 仅用按卡刷新得到的服务小区更新对应订阅，缓存回退不能给旧记录续期。 */
+internal class RecentServing {
+    private val bySim = mutableMapOf<Int, Pair<Long, List<ScannedCell>>>()
+
+    @Synchronized
+    fun record(subscriptionId: Int, rows: List<ScannedCell>, now: Long) {
+        val serving = rows.filter { it.registered }
+        if (serving.isNotEmpty()) bySim[subscriptionId] = now to serving
+    }
+
+    @Synchronized
+    fun snapshot(now: Long): List<ScannedCell> {
+        bySim.values.removeAll { now - it.first !in 0..30_000L }
+        return bySim.values.flatMap { it.second }
+    }
+}
+
 /** Real Wi-Fi and cell scans of the phone's current radio environment. Blocking; call off the main thread. */
 class DeviceScanner(private val context: Context, private val caps: () -> Capabilities) {
+    private val recentServing = RecentServing()
+
     private fun requireLocation() {
         val c = caps()
         if (!c.preciseLocation) fail("请先授予精确位置权限。")
@@ -109,38 +128,59 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
         }
     }
 
-    private fun dataOperator(tm: TelephonyManager): String = runCatching {
-        val sub = SubscriptionManager.getDefaultDataSubscriptionId()
-        if (sub == SubscriptionManager.INVALID_SUBSCRIPTION_ID) "" else tm.createForSubscriptionId(sub).networkOperator.orEmpty()
-    }.getOrDefault("")
+    private fun TelephonyManager.forSim(id: Int): TelephonyManager? =
+        runCatching { createForSubscriptionId(id) }.getOrNull()
 
+    private fun networks(tm: TelephonyManager, dataId: Int): List<CellNetwork> {
+        fun read(id: Int, slot: Int?): CellNetwork {
+            val m = tm.forSim(id) ?: return CellNetwork(id, slot, id == dataId, "", "", true)
+            return CellNetwork(id, slot, id == dataId,
+                runCatching { m.simOperator.orEmpty() }.getOrDefault(""),
+                runCatching { m.networkOperator.orEmpty() }.getOrDefault(""),
+                runCatching { m.isNetworkRoaming }.getOrDefault(true))
+        }
+        val active = if (context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED)
+            runCatching { context.getSystemService(SubscriptionManager::class.java)?.activeSubscriptionInfoList }.getOrNull()
+        else null
+        if (!active.isNullOrEmpty()) return active.map { read(it.subscriptionId, it.simSlotIndex) }
+        // 无电话权限时仍可按默认数据订阅请求刷新，但不能假定设备只有一张卡。
+        return if (dataId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) emptyList() else listOf(read(dataId, null))
+    }
+
+    @Suppress("DEPRECATION")
     fun cells(): List<ScannedCell> {
         requireLocation()
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)) fail("此设备没有蜂窝通信硬件。")
         val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager ?: fail("系统电话服务不可用。")
-        val managers = ArrayList<TelephonyManager>()
-        if (context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
-            try {
-                val sm = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
-                sm?.activeSubscriptionInfoList?.forEach { managers.add(tm.createForSubscriptionId(it.subscriptionId)) }
-            } catch (_: SecurityException) {
-            }
-        }
-        val singleSubscription = managers.size == 1
-        if (managers.isEmpty()) managers.add(tm)
+        val dataId = SubscriptionManager.getDefaultDataSubscriptionId()
+        val networks = networks(tm, dataId)
         val out = ArrayList<ScannedCell>()
+        val refreshed = mutableSetOf<Int>()
         var denied = false
         var unavailable = false
-        for (m in managers) {
+        for (network in networks) {
             try {
-                val rows = (refresh(m)?.takeIf { it.isNotEmpty() } ?: m.allCellInfo).orEmpty().mapNotNull(::parse)
-                // Never combine legacy location with a different SIM or an unrelated neighbor.
-                @Suppress("DEPRECATION")
-                val legacy = if (singleSubscription && rows.any { it.registered &&
-                    (it.area == null || (it.type == "WCDMA" && (it.pci == null || it.cid == null))) })
-                    runCatching { m.cellLocation as? android.telephony.gsm.GsmCellLocation }.getOrNull()
-                else null
-                out.addAll(if (legacy == null) rows else rows.withLegacyLocation(legacy.lac, legacy.cid, legacy.psc))
+                val m = tm.forSim(network.subscriptionId)
+                if (m == null) {
+                    unavailable = true
+                    continue
+                }
+                val rows = refresh(m).orEmpty().mapNotNull { parse(it)?.let(network::tag) }
+                if (rows.isEmpty()) continue
+                refreshed += network.subscriptionId
+                out.addAll(rows)
+                recentServing.record(network.subscriptionId, rows, SystemClock.elapsedRealtime())
+            } catch (_: SecurityException) {
+                denied = true
+            } catch (_: IllegalStateException) {
+                unavailable = true
+            }
+        }
+        // requestCellInfoUpdate 按订阅返回；allCellInfo 是所有卡的缓存，不能按调用方卡槽标记。
+        if (networks.isEmpty() || refreshed.size < networks.size) {
+            try {
+                val cached = tm.allCellInfo.orEmpty().mapNotNull(::parse).fromRadioCache(networks)
+                out.addAll(cached.filterNot { it.subscriptionId in refreshed })
             } catch (_: SecurityException) {
                 denied = true
             } catch (_: IllegalStateException) {
@@ -149,16 +189,13 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
         }
         if (out.isEmpty() && denied) fail("读取基站需要精确位置权限。")
         if (out.isEmpty() && unavailable) fail("电话服务暂时不可用，请稍后重试。")
-        val sub = SubscriptionManager.getDefaultDataSubscriptionId()
-        val data = if (sub == SubscriptionManager.INVALID_SUBSCRIPTION_ID) null
-            else runCatching { tm.createForSubscriptionId(sub) }.getOrNull()
-        val tagged = out.forDataSim(
-            sim = runCatching { data?.simOperator.orEmpty() }.getOrDefault(""),
-            network = runCatching { data?.networkOperator.orEmpty() }.getOrDefault(""),
-            roaming = runCatching { data?.isNetworkRoaming ?: true }.getOrDefault(true),
-            singleSubscription = singleSubscription,
-        )
-        return consolidateCells(tagged)
+        val single = networks.singleOrNull()
+        val legacy = if (single?.slotIndex != null &&
+            context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
+            out.any { it.registered && (it.area == null || (it.type == "WCDMA" && (it.pci == null || it.cid == null))) }) {
+            runCatching { tm.forSim(single.subscriptionId)?.cellLocation as? android.telephony.gsm.GsmCellLocation }.getOrNull()
+        } else null
+        return consolidateCells(if (legacy == null) out else out.withLegacyLocation(legacy.lac, legacy.cid, legacy.psc))
     }
 
     /** Non-blocking snapshot of current real network generation and system Wi-Fi toggle for consistency checks. */
@@ -173,37 +210,29 @@ class DeviceScanner(private val context: Context, private val caps: () -> Capabi
             ?: return DeviceRadioState(NetworkGeneration.UNKNOWN, "", wifiEnabled)
         val hasPhoneState = context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
         val hasFineLocation = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val tm = if (hasPhoneState) {
-            runCatching {
-                val subId = SubscriptionManager.getDefaultDataSubscriptionId()
-                if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) baseTm.createForSubscriptionId(subId) else baseTm
-            }.getOrDefault(baseTm)
-        } else {
-            baseTm
-        }
+        val dataId = SubscriptionManager.getDefaultDataSubscriptionId()
+        val dataTm = if (dataId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) null else baseTm.forSim(dataId)
+        // 没有默认数据卡时可参考系统制式，但不能把默认语音卡的运营商当作数据卡。
+        val tm = dataTm ?: baseTm
+        val operator = runCatching { dataTm?.networkOperator.orEmpty() }.getOrDefault("")
         val dataType = if (hasPhoneState) runCatching { tm.dataNetworkType }.getOrDefault(TelephonyManager.NETWORK_TYPE_UNKNOWN)
         else TelephonyManager.NETWORK_TYPE_UNKNOWN
         val voiceType = if (hasPhoneState) runCatching { tm.voiceNetworkType }.getOrDefault(TelephonyManager.NETWORK_TYPE_UNKNOWN)
         else TelephonyManager.NETWORK_TYPE_UNKNOWN
-        val registeredTypes: List<CellType> = if (hasFineLocation) {
-            runCatching {
-                val operator = dataOperator(baseTm)
-                val registered = tm.allCellInfo.orEmpty().mapNotNull(::parse).filter { it.registered }
-                registered.filter { it.withDataOperator(operator).dataOperator }.ifEmpty { registered }
-                    .mapNotNull { it.toSpec()?.type }
-            }.getOrDefault(emptyList())
-        } else {
-            emptyList()
-        }
-        val gen = resolveDeviceNetworkGen(dataType, voiceType, registeredTypes)
+        val active = if (hasFineLocation) networks(baseTm, dataId) else emptyList()
+        val cached = if (hasFineLocation) runCatching {
+            baseTm.allCellInfo.orEmpty().filter { it.isRegistered }.mapNotNull(::parse)
+        }.getOrDefault(emptyList()) else emptyList()
+        val gen = currentNetworkGen(dataType, voiceType, active, cached,
+            recentServing.snapshot(SystemClock.elapsedRealtime()))
         val detail = when (gen) {
-            NetworkGeneration.G5 -> if (CellType.NR in registeredTypes && networkTypeGeneration(dataType) != NetworkGeneration.G5) "5G NSA" else "5G NR"
+            NetworkGeneration.G5 -> if (networkTypeGeneration(dataType) == NetworkGeneration.G4) "5G NSA" else "5G NR"
             NetworkGeneration.G4 -> "4G LTE"
             NetworkGeneration.G3 -> "3G"
             NetworkGeneration.G2 -> "2G"
             NetworkGeneration.UNKNOWN -> ""
         }
-        return DeviceRadioState(gen, detail, wifiEnabled, dataOperator(baseTm))
+        return DeviceRadioState(gen, detail, wifiEnabled, operator)
     }
 
     /** Asks the modem for fresh cell info; null on timeout or error. */

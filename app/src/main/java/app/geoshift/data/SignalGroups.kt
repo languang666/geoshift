@@ -5,6 +5,11 @@ import app.geoshift.core.CellType
 import app.geoshift.core.WifiRadio
 import app.geoshift.core.WifiSpec
 
+/** 只有主小区使用注册网编码和 TA；邻区保留基站广播身份。 */
+internal fun CellSpec.withRegistration(serving: Boolean): CellSpec =
+    if (serving) copy(registered = true) else copy(registered = false, timingAdvance = null,
+        broadcastPlmn = "", mnc = identityMnc)
+
 /** Selection order is explicit. Never promote the strongest neighbor over the chosen primary. */
 internal fun cellGroup(presets: List<CellPreset>, sdk: Int): List<CellSpec> {
     if (presets.size !in 1..Validate.MAX_CELLS) fail("请选择 1–${Validate.MAX_CELLS} 个小区。")
@@ -13,9 +18,9 @@ internal fun cellGroup(presets: List<CellPreset>, sdk: Int): List<CellSpec> {
             fail("请先选择完整的主小区，再添加邻区。")
         Validate.cell(p.cell)
         if (p.cell.type == CellType.NR && sdk < 29) fail("5G NR 基站模拟需要 Android 10 或更高版本。")
-        p.cell.copy(registered = i == 0, timingAdvance = p.cell.timingAdvance.takeIf { i == 0 })
+        p.cell.withRegistration(i == 0)
     }
-    if (cells.distinctBy { it.copy(registered = false, dbm = -85, bandwidthKhz = null, timingAdvance = null, quality = null) }.size != cells.size)
+    if (cells.distinctBy { it.withRegistration(false).copy(dbm = -85, bandwidthKhz = null, quality = null) }.size != cells.size)
         fail("同一小区不能重复选择，请检查小区参数。")
     // A partial neighbor has no CID to distinguish it from the same radio entry.
     val byRadio = cells.groupBy { Triple(it.type, it.channel, it.pci) }

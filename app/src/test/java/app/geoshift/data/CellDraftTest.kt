@@ -38,6 +38,15 @@ class CellDraftTest {
         assertEquals("", suggested.mcc)
     }
 
+    @Test fun onlyActiveCellsCanSupplyAnNsaAnchor() {
+        val lte = full.build()
+        val nr = lte.copy(type = CellType.NR, channel = 627264)
+        val presets = listOf(lte.copy(channel = 38400))
+        assertEquals(nr.channel, CellDraft.manual(listOf(nr), presets).neighborTemplate!!.channel)
+        assertEquals(lte.channel, CellDraft.manual(listOf(nr, lte), presets).neighborTemplate!!.channel)
+        assertEquals(38400, CellDraft.manual(listOf(nr.copy(registered = false)), presets).neighborTemplate!!.channel)
+    }
+
     @Test fun partialNeighborCannotDuplicateServingRadio() {
         val duplicate = neighbor.copy(channel = full.channel, pci = full.pci).build()
         assertThrows(UserError::class.java) { cellGroup(listOf(preset(full.build()), preset(duplicate)), 35) }
@@ -62,6 +71,18 @@ class CellDraftTest {
         assertEquals(partial.toSpec(), CellDraft.scanned("邻区", partial).build())
         val old = full.build().copy(bandwidthKhz = null)
         assertEquals(old, CellDraft("旧预设", old).build())
+    }
+
+    @Test fun paddedRadioInputsPreserveSharedIdentityAndBandwidth() {
+        val shared = full.build().copy(mnc = "11", broadcastPlmn = "46001", bandwidthKhz = 10000)
+        val draft = CellDraft(source = shared)
+        val padded = draft.copy(channel = " 1850 ", pci = " 8 ", mcc = " 460 ", mnc = " 11 ")
+        assertEquals(draft.widths, padded.widths)
+        assertEquals(shared, padded.build())
+        val neighbor = padded.copy(serving = false).build()
+        assertEquals(shared.withRegistration(false), neighbor)
+        assertEquals(neighbor, CellDraft(source = neighbor, channel = " 1850 ").build())
+        assertEquals(-1L, padded.copy(serving = false, pci = " 9 ").build().cid)
     }
 
     @Test fun lteChannelDrivesBandFrequencyAndDuplex() {

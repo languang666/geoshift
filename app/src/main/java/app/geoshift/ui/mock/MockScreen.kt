@@ -265,7 +265,7 @@ fun MockScreen(
                     Icons.Rounded.CellTower,
                     "基站",
                     when {
-                        r.cellEnabled -> "${r.cells.count { it.registered }} 主 · ${r.cells.count { !it.registered }} 邻"
+                        r.cellEnabled -> "${r.cells.count { it.registered }} 已注册 · ${r.cells.count { !it.registered }} 邻区"
                         r.cells.isNotEmpty() -> "${r.cells.size} 个 · 关"
                         else -> "未设置"
                     },

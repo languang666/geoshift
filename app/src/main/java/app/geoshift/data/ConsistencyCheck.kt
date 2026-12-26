@@ -2,6 +2,8 @@ package app.geoshift.data
 
 import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
+import app.geoshift.core.primaryCell
+import app.geoshift.core.secondaryNr
 
 /** High-level cellular generation used for pre-simulation consistency checks. */
 enum class NetworkGeneration(val label: String) {
@@ -64,12 +66,31 @@ fun resolveDeviceNetworkGen(
     return networkTypeGeneration(voiceNetworkType)
 }
 
+internal fun currentNetworkGen(
+    dataType: Int, voiceType: Int, networks: List<CellNetwork>, cached: List<ScannedCell>,
+    recent: List<ScannedCell> = emptyList(),
+): NetworkGeneration {
+    val data = networks.singleOrNull { it.defaultData }
+    val serving = cached.fromRadioCache(networks, recent).filter { it.registered }
+    val known = serving.filter { !it.ambiguousSubscription && (it.dataOperator || networks.size == 1) }
+        .mapNotNull { it.toSpec()?.type }
+    val possible = serving.filter { it.ambiguousSubscription && (data == null || data.matches(it)) }
+    val gen = networkTypeGeneration(dataType)
+    if (known.isEmpty() && gen == NetworkGeneration.UNKNOWN) {
+        val candidates = if (data == null) serving else possible
+        candidates.mapNotNull { it.toSpec()?.type }.distinct().singleOrNull()?.let { return cellTypeGeneration(it) }
+    }
+    // LTE 可能是 NSA 锚点，也可能只是另一张卡在用 NR。归属不明时不报制式冲突。
+    if ((gen == NetworkGeneration.G4 || gen == NetworkGeneration.UNKNOWN) &&
+        CellType.NR !in known && possible.any { it.type == "NR" })
+        return NetworkGeneration.UNKNOWN
+    return resolveDeviceNetworkGen(dataType, voiceType, known)
+}
+
 /** Determines the cellular generation represented by a list of simulated cells. */
 fun environmentNetworkGen(cells: List<CellSpec>): NetworkGeneration {
-    if (cells.isEmpty()) return NetworkGeneration.UNKNOWN
-    val primary = cells.filter { it.registered }.ifEmpty { cells.take(1) }
-    if (primary.any { it.type == CellType.NR }) return NetworkGeneration.G5
-    return cellTypeGeneration(primary.first().type)
+    val primary = cells.primaryCell() ?: return NetworkGeneration.UNKNOWN
+    return if (cells.secondaryNr(primary) != null) NetworkGeneration.G5 else cellTypeGeneration(primary.type)
 }
 
 /** Checks for mismatches between simulated radio data (4G/5G cell type, Wi-Fi APs) and real phone radio state. */
@@ -90,13 +111,15 @@ fun checkEnvironmentConsistency(
             ),
         )
     }
-    val serving = cells.firstOrNull { it.registered }
-    if (serving != null && serving.mcc.isNotEmpty() && serving.mnc.isNotEmpty() &&
-        device.operator.isNotBlank() && serving.mcc + serving.mnc != device.operator) {
+    val serving = cells.primaryCell()
+    // 共享小区在生成 CellSpec 时已按采集证据确定注册网，不能再用广播值放宽校验。
+    val registration = serving?.registrationPlmn
+    if (registration != null && device.operator.isNotBlank() && registration != device.operator) {
+        val broadcast = serving.validBroadcast.takeIf { it.isNotBlank() }?.let { "小区广播 $it，" }.orEmpty()
         add(ConsistencyWarning(
-            ConsistencyKind.OPERATOR, "模拟小区与注册网络的 PLMN 不一致",
-            "模拟主小区 ${serving.mcc}-${serving.mnc}，当前数据网络 ${device.operator}。",
-            "共建共享小区可能上报不同的 PLMN，请核对小区和注册网络信息。",
+            ConsistencyKind.OPERATOR, "模拟注册网与当前数据卡的 PLMN 不一致",
+            "${broadcast}模拟注册网 $registration，当前数据卡注册网 ${device.operator}。",
+            "请核对默认数据卡，或重新扫描后选择对应的主小区。",
         ))
     }
     if (wifiCount > 0 && !device.wifiEnabled) {
@@ -111,15 +134,23 @@ fun checkEnvironmentConsistency(
     }
 }
 
+private val CellSpec.registrationPlmn: String?
+    get() = if (mcc.isBlank() || mnc.isBlank()) null else mcc + mnc
+
 /** Only report a match for values that the device actually exposed. */
 internal fun radioStatus(cells: List<CellSpec>, wifiCount: Int, device: DeviceRadioState): Pair<Boolean?, String> {
     val warnings = checkEnvironmentConsistency(cells, wifiCount, device)
     if (warnings.isNotEmpty()) return false to warnings.joinToString(" · ") { it.title }
-    val serving = cells.firstOrNull { it.registered }
+    val serving = cells.primaryCell()
     if (cells.isEmpty() && wifiCount == 0) return null to "无网络数据可比对"
-    if (cells.isNotEmpty() && (serving == null || device.networkGen == NetworkGeneration.UNKNOWN ||
-            device.operator.isBlank() || serving.mcc.isBlank() || serving.mnc.isBlank())) {
+    if (cells.isNotEmpty() && (serving?.registrationPlmn == null || device.networkGen == NetworkGeneration.UNKNOWN ||
+            device.operator.isBlank())) {
         return null to "网络信息不足，无法完整核对"
     }
-    return true to if (serving == null) "Wi-Fi 已开启" else "网络一致 · ${device.networkGen.label} · ${device.operator}"
+    val broadcast = serving?.validBroadcast.orEmpty()
+    return true to when {
+        serving == null -> "Wi-Fi 已开启"
+        broadcast.isNotBlank() -> "网络一致 · ${device.networkGen.label} · 广播 $broadcast · 注册 ${device.operator}"
+        else -> "网络一致 · ${device.networkGen.label} · ${device.operator}"
+    }
 }

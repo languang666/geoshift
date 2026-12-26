@@ -4,6 +4,9 @@ import app.geoshift.core.CellSignalSample
 import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
 import app.geoshift.core.CellQuality
+import app.geoshift.core.carrierName
+import app.geoshift.core.chinaMobileMncs
+import app.geoshift.core.sharedPlmn
 import app.geoshift.core.validBandwidth
 import app.geoshift.core.radioAt
 import app.geoshift.core.mhz
@@ -290,18 +293,36 @@ data class ScannedCell(
     /** Native TA index for LTE/GSM, microseconds for NR. Zero is a valid measurement. */
     val timingAdvance: Int? = null,
     val quality: CellQuality? = null,
+    // 仅记录采集时的订阅和卡槽，不保存手机号或 SIM 序列号。
+    val subscriptionId: Int? = null,
+    val simSlotIndex: Int? = null,
+    val registeredPlmn: String = "",
+    // 缓存无法确认归属时，即使两条记录的运营商相同也不能拼成 NSA。
+    val ambiguousSubscription: Boolean = false,
 ) {
     val measuredDbm: Int?
         get() = dbm.takeIf { it in -160..-20 }
 
     val replayMnc: String
-        get() = when {
-            !registered || mcc != "460" || (type != "LTE" && type != "NR") -> mnc
-            mnc == "01" && replayPlmn == "46011" -> "11"
-            mnc == "11" && replayPlmn == "46001" -> "01"
-            else -> mnc
-        }
+        get() = if ((registeredPlmn.isEmpty() || registeredPlmn == replayPlmn) && sharesWith(replayPlmn))
+            replayPlmn.drop(3) else mnc
 
+    internal fun sharesWith(target: String): Boolean = registered && mcc == "460" &&
+        (type == "LTE" || type == "NR") && sharedPlmn(mcc + mnc, target)
+
+    val subscriptionLabel: String
+        get() = buildList {
+            simSlotIndex?.takeIf { it >= 0 }?.let { add("SIM ${it + 1}") }
+            if (dataOperator && subscriptionId != null) add("默认数据卡")
+            if (registered && registeredPlmn.isNotEmpty()) {
+                val name = carrierName(registeredPlmn.take(3), registeredPlmn.drop(3))
+                add(if (name == null) "注册 $registeredPlmn" else "注册 $name ($registeredPlmn)")
+            }
+            if (replayMnc != mnc) {
+                add("广播 $mcc$mnc")
+                if (registeredPlmn.isEmpty()) add("注册 $mcc$replayMnc")
+            }
+        }.joinToString(" · ")
 
     /**
      * Converts a scanned serving or neighbor cell to [CellSpec] (unavailable fields become "" / -1,
@@ -317,7 +338,8 @@ data class ScannedCell(
             else -> return null
         }
         val cleanMcc = mcc.trim()
-        val cleanMnc = replayMnc.trim()
+        val mappedMnc = replayMnc
+        val cleanMnc = mappedMnc.trim()
         val hasPlmn = t != CellType.CDMA && Validate.isValidMcc(cleanMcc) && Validate.isValidMnc(cleanMnc)
         val safeCid = cid?.takeIf { it in 0..Validate.maxCid(t) } ?: -1L
         val safeArea = area?.takeIf { it in 0..Validate.maxArea(t) } ?: -1
@@ -337,6 +359,7 @@ data class ScannedCell(
             quality = quality?.validated(t),
             bandwidthKhz = t.validBandwidth(bandwidthKhz),
             timingAdvance = if (registered) t.validTa(timingAdvance) else null,
+            broadcastPlmn = if (hasPlmn && mappedMnc != mnc) mcc + mnc else "",
         )
         return spec.takeIf { Validate.cellSimOk(it) }
     }
@@ -366,20 +389,32 @@ internal fun legacyNetworkCode(value: Int, width: Int): String =
 
 /** Fill missing readings only for the same identified cell and registration role. */
 internal fun consolidateCells(tagged: List<ScannedCell>): List<ScannedCell> {
+    // 同一物理小区可能是另一张卡的服务小区，已知邻区只能排除缓存里的邻区副本。
+    val knownAll = hashSetOf<CellScanKey>()
+    val knownServing = hashSetOf<CellScanKey>()
+    for (cell in tagged) {
+        if (cell.subscriptionId == null) continue
+        val key = cell.physicalKey
+        knownAll += key
+        if (cell.registered) knownServing += key
+    }
     val ordered = tagged.sortedWith(
         compareByDescending<ScannedCell> { it.registered }
             .thenByDescending { it.dataOperator }
-            .thenByDescending { it.cid != null }
+            .thenByDescending { it.cid != null && it.cid >= 0 }
             .thenByDescending { it.measuredDbm },
     )
-    val cells = linkedMapOf<CellScanKey, ScannedCell>()
+    val cells = linkedMapOf<Pair<CellScanKey, Int?>, ScannedCell>()
     for (c in ordered) {
-        val key = CellScanKey(c.type, c.mcc, c.mnc, c.cid, c.area, c.pci, c.channel)
+        val physical = c.physicalKey
+        if (c.subscriptionId == null && physical in (if (c.registered) knownServing else knownAll)) continue
+        val key = physical to c.subscriptionId
         val first = cells[key]
         if (first == null) {
             cells[key] = c
         } else if (c.cid != null && c.cid >= 0 && c.mcc.isNotEmpty() && c.mnc.isNotEmpty() &&
-            first.registered == c.registered && first.dataOperator == c.dataOperator && first.replayPlmn == c.replayPlmn) {
+            first.registered == c.registered && first.dataOperator == c.dataOperator &&
+            first.registeredPlmn == c.registeredPlmn && first.replayPlmn == c.replayPlmn) {
             cells[key] = first.copy(
                 quality = first.quality?.withMissingFrom(c.quality) ?: c.quality,
                 bandwidthKhz = first.bandwidthKhz ?: c.bandwidthKhz,
@@ -400,40 +435,38 @@ private data class CellScanKey(
     val channel: Int?,
 )
 
+private val ScannedCell.physicalKey get() = CellScanKey(type, mcc, mnc, cid, area, pci, channel)
+
 /**
  * Converts all scanned cells (serving + neighbors) into a conflict-free ordered simulation list:
  * deduplicates identical physical cells across SIM subscriptions and collapses multiple serving
  * cells down to one primary serving cell (plus an optional same-PLMN 5G NSA companion).
  */
 internal fun buildSimCells(scanned: List<ScannedCell>, sdkInt: Int): List<CellSpec> {
-    val preferred = scanned.firstOrNull { it.registered && it.dataOperator && it.mcc.isNotBlank() && it.mnc.isNotBlank() }
-    val ordered = consolidateCells(scanned).mapNotNull { c -> c.toSpec()?.let { it to c.measuredDbm } }
-        .filter { it.first.type != CellType.NR || sdkInt >= 29 }
-        .sortedWith(
-            compareByDescending<Pair<CellSpec, Int?>> { it.first.registered }
-                .thenByDescending { it.first.mcc == preferred?.mcc && it.first.mnc == preferred.replayMnc }
-                .thenByDescending { it.first.cid >= 0 }
-                .thenByDescending { it.second },
-        )
-        .map { it.first }
-        .distinctBy { CellScanKey(it.type.name, it.mcc, it.mnc, it.cid, it.area, it.pci, it.channel) }
+    // 先按订阅选主小区，再按物理小区去重；相同运营商不代表同一张卡。
+    val ordered = consolidateCells(scanned).mapNotNull { c -> c.toSpec()?.let { c to it } }
+        .filter { (_, spec) -> spec.type != CellType.NR || sdkInt >= 29 }
+        .distinctBy { (c, _) -> c.physicalKey }
         .take(Validate.MAX_CELLS)
-    if (ordered.isEmpty()) return ordered
-    val primary = ordered.firstOrNull { it.registered } ?: return ordered
+    val (source, primary) = ordered.firstOrNull { it.second.registered } ?: return ordered.map { it.second }
     var nsaCompanionUsed = false
-    val allowNsaPair = primary.type == CellType.LTE || primary.type == CellType.NR
+    // 旧记录的订阅 ID 可能同时为空，不能据此推断为同一张卡。
+    val allowNsaPair = (primary.type == CellType.LTE || primary.type == CellType.NR) &&
+        !source.ambiguousSubscription && source.subscriptionId != null && source.subscriptionId >= 0
     val expectedCompanion = if (primary.type == CellType.LTE) CellType.NR else CellType.LTE
-    return ordered.map { spec ->
+    return ordered.map { (cell, spec) ->
         when {
             spec === primary -> spec
             !spec.registered -> spec
             allowNsaPair && !nsaCompanionUsed && spec.type == expectedCompanion &&
+                !cell.ambiguousSubscription && cell.subscriptionId == source.subscriptionId &&
+                (source.simSlotIndex == null || cell.simSlotIndex == null || cell.simSlotIndex == source.simSlotIndex) &&
                 primary.mcc.isNotEmpty() && primary.mnc.isNotEmpty() &&
                 spec.mcc == primary.mcc && spec.mnc == primary.mnc -> {
                 nsaCompanionUsed = true
                 spec
             }
-            else -> spec.copy(registered = false, timingAdvance = null)
+            else -> spec.withRegistration(false)
         }
     }
 }
@@ -455,23 +488,70 @@ internal fun primaryWifi(scan: List<WifiSpec>): WifiSpec? =
 
 internal fun stopSatelliteSettings(settings: Settings): Settings = settings.copy(gnss = false)
 
-/** Only infer the shared LTE/NR pair for the data SIM, never for a roaming or conflicting registration. */
-internal fun List<ScannedCell>.forDataSim(
-    sim: String, network: String, roaming: Boolean, singleSubscription: Boolean,
+internal data class CellNetwork(
+    val subscriptionId: Int,
+    val slotIndex: Int?,
+    val defaultData: Boolean,
+    val sim: String,
+    val network: String,
+    val roaming: Boolean,
+) {
+    private val sharedTarget = sharedTarget(sim, network, roaming)
+
+    fun matches(cell: ScannedCell): Boolean = cell.registered && network.isNotEmpty() &&
+        (cell.mcc + cell.mnc == network || cell.sharesWith(sharedTarget))
+
+    fun tag(cell: ScannedCell): ScannedCell = cell.copy(
+        subscriptionId = subscriptionId, simSlotIndex = slotIndex, dataOperator = defaultData,
+        ambiguousSubscription = false,
+        registeredPlmn = network, replayPlmn = if (cell.sharesWith(sharedTarget)) sharedTarget else "",
+    )
+}
+
+/** 双卡缓存没有订阅 ID，只有唯一匹配或刚按卡测到的同一服务小区可以归卡。 */
+internal fun List<ScannedCell>.fromRadioCache(
+    networks: List<CellNetwork>, recent: List<ScannedCell> = emptyList(),
 ): List<ScannedCell> {
+    val single = networks.singleOrNull()
+    val unknownSlots = single != null && single.slotIndex == null
+    val rows = if (unknownSlots) forDataSim(single.sim, single.network, single.roaming, singleSubscription = false) else this
+    return rows.map { cell ->
+        val owner = if (unknownSlots) null else single ?: networks.singleOrNull { it.matches(cell) }
+        if (owner != null) return@map owner.tag(cell)
+        if (cell.registered && cell.cid != null && cell.cid >= 0) {
+            val previous = recent.singleOrNull { it.registered && it.physicalKey == cell.physicalKey }
+            if (previous != null) networks.singleOrNull {
+                it.subscriptionId == previous.subscriptionId && it.slotIndex == previous.simSlotIndex &&
+                    it.network == previous.registeredPlmn && it.defaultData == previous.dataOperator
+            }?.let { return@map it.tag(cell) }
+        }
+        if (cell.ambiguousSubscription) cell else cell.copy(ambiguousSubscription = true)
+    }
+}
+
+private fun sharedTarget(sim: String, network: String, roaming: Boolean): String {
+    if (roaming || network.isEmpty()) return ""
     val target = when (sim) {
         "46003", "46005", "46011" -> "46011"
         "46001", "46006", "46009" -> "46001"
-        else -> ""
+        "46015" -> "46015"
+        else -> if (sim.startsWith("460") && sim.drop(3) in chinaMobileMncs &&
+            network.startsWith("460") && network.drop(3) in chinaMobileMncs) network else ""
     }
+    return if (network == target) target else ""
+}
+
+/** 无法获取订阅列表时，混合缓存只能按运营商保守匹配。 */
+internal fun List<ScannedCell>.forDataSim(
+    sim: String, network: String, roaming: Boolean, singleSubscription: Boolean,
+): List<ScannedCell> {
+    val target = sharedTarget(sim, network, roaming)
     val serving = filter { it.registered }
     val unambiguous = singleSubscription || serving.map { it.mcc to it.mnc }.distinct().size == 1
-    val shared = unambiguous && !roaming && target.isNotEmpty() && (network.isEmpty() || network == target)
     return map { cell ->
-        val tagged = cell.withDataOperator(network)
-        if (!shared || !cell.registered || cell.mcc != "460" || (cell.type != "LTE" && cell.type != "NR") ||
-            (cell.mnc != "01" && cell.mnc != "11")) tagged
-        else tagged.copy(dataOperator = true, replayPlmn = if (cell.mcc + cell.mnc == target) "" else target)
+        val tagged = cell.withDataOperator(network).copy(ambiguousSubscription = !singleSubscription)
+        if (unambiguous && cell.sharesWith(target)) tagged.copy(dataOperator = true, replayPlmn = target)
+        else tagged
     }
 }
 

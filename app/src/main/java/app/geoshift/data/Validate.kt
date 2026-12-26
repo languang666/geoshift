@@ -94,6 +94,7 @@ object Validate {
     }
 
     fun cell(c: CellSpec) {
+        if (c.broadcastPlmn != c.validBroadcast) fail("广播 PLMN 必须与主小区的共享注册网匹配。")
         if (!c.registered) {
             if (c.channel < 0 || (c.type != CellType.GSM && c.pci < 0) || !cellSimOk(c))
                 fail("请检查邻区的频点、物理小区编号和信号强度。")
@@ -120,6 +121,7 @@ object Validate {
 
     /** Accepts both full serving cells and partial neighbor cells (where MCC/MNC/CID/TAC may be absent). */
     fun cellSimOk(c: CellSpec): Boolean {
+        if (c.broadcastPlmn != c.validBroadcast) return false
         if ((c.mcc.isNotEmpty() || c.mnc.isNotEmpty()) && (!isValidMcc(c.mcc) || !isValidMnc(c.mnc))) return false
         if (c.cid != -1L && c.cid !in 0..maxCid(c.type)) return false
         if (c.area != -1 && c.area !in 0..maxArea(c.type)) return false

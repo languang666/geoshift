@@ -53,6 +53,16 @@ class ConsistencyCheckTest {
     }
 
     @Test
+    fun neighborsDoNotImplyNetworkGenerationOrSuppressWifiWarnings() {
+        val cells = listOf(cell(CellType.NR, registered = false))
+        val device = DeviceRadioState(NetworkGeneration.G4, "LTE", false, "46011")
+        assertEquals(NetworkGeneration.UNKNOWN, environmentNetworkGen(cells))
+        assertTrue(checkEnvironmentConsistency(cells, 0, device).isEmpty())
+        assertEquals(null, radioStatus(cells, 0, device).first)
+        assertEquals(ConsistencyKind.WIFI_DISABLED, checkEnvironmentConsistency(cells, 1, device).single().kind)
+    }
+
+    @Test
     fun flagsWifiDisabledOnlyWhenSimulatedWifiPresent() {
         val warnings = checkEnvironmentConsistency(
             cells = emptyList(),

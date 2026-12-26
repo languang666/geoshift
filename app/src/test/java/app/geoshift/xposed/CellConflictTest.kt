@@ -47,7 +47,7 @@ class CellConflictTest {
     fun buildSimCellsPreservesSamePlmnLteNrNsaPairAsRegistered() {
         val lteAnchor = ScannedCell("LTE", "460", "00", 111111L, 1001, 12, 1850, dbm = -82, registered = true)
         val nrScg = ScannedCell("NR", "460", "00", 999999L, 1001, 55, 633984, dbm = -85, registered = true)
-        val built = buildSimCells(listOf(lteAnchor, nrScg), sdkInt = 34)
+        val built = buildSimCells(listOf(lteAnchor, nrScg).map { it.copy(subscriptionId = 7) }, sdkInt = 34)
         assertEquals(2, built.size)
         assertTrue(built.all { it.registered })
     }
@@ -68,7 +68,7 @@ class CellConflictTest {
     @Test fun legacyLocationUsesOnlyAnExistingMatchingAnchor() {
         val nr = CellSpec(CellType.NR, "460", "11", 5000000000L, 70, 5)
         val lte = CellSpec(CellType.LTE, "460", "11", 321, 75, 82)
-        fun selected(vararg cells: CellSpec) = Fakes.locationCell(SimConfig(cells = cells.toList()))
+        fun selected(vararg cells: CellSpec) = Fakes.primaryCell(SimConfig(cells = cells.toList()))
         assertEquals(lte, selected(nr, lte))
         assertEquals(lte, selected(lte, nr))
         assertEquals(nr, selected(nr))
@@ -76,5 +76,14 @@ class CellConflictTest {
         assertEquals(nr, selected(nr, lte.copy(mnc = "01")))
         assertNull(selected(lte.copy(registered = false)))
         assertNull(selected())
+    }
+
+    @Test fun neighborAloneNeverSuppliesServingNetworkOrSignal() {
+        val config = SimConfig(cells = listOf(CellSpec(CellType.NR, "460", "15", 456L, registered = false)))
+        assertNull(Fakes.primaryCell(config))
+        assertNull(Fakes.networkTypeFor(config))
+        val original = Any()
+        assertTrue(Fakes.signalStrength(original, config) === original)
+        assertTrue(Fakes.displayInfo(original, config) === original)
     }
 }

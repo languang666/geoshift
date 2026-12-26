@@ -81,7 +81,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.geoshift.core.LatLon
+import app.geoshift.core.primaryCell
 import app.geoshift.data.EnvironmentRecord
+import app.geoshift.data.buildSimCells
 import app.geoshift.data.RoadProfile
 import app.geoshift.ui.AppState
 import app.geoshift.ui.components.CoordinateRow
@@ -372,7 +374,7 @@ internal fun EnvironmentPreviewCard(
     onMoveHere: () -> Unit,
     onCopyCoord: () -> Unit,
 ) {
-    val primaryCell = env.cells.firstOrNull { it.registered } ?: env.cells.firstOrNull()
+    val primaryCell = remember(env.cells) { buildSimCells(env.cells, android.os.Build.VERSION.SDK_INT).primaryCell() }
     val radioLine = buildString {
         append("基站 ${env.cells.size}")
         primaryCell?.let { append("（主 ${it.type}）") }

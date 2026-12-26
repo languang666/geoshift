@@ -32,7 +32,7 @@ internal fun CellDialog(initial: CellDraft, title: String, onDismiss: () -> Unit
     val serving = draft.serving
     val gsm = type == CellType.GSM
     val nr = type == CellType.NR
-    val channel = draft.channel.toIntOrNull()
+    val channel = draft.channelNumber
     val radio = channel?.let { type.radioAt(it) }
     val width = draft.selectedWidth
     val channelName = when (type) { CellType.LTE -> "EARFCN"; CellType.NR -> "NR-ARFCN"; else -> "ARFCN" }
@@ -56,9 +56,15 @@ internal fun CellDialog(initial: CellDraft, title: String, onDismiss: () -> Unit
                     Segmented(modes.map { it.name }, modes.indexOf(type)) { draft = draft.changeType(modes[it]) }
                     if (!serving) Text("邻区与主小区组合使用，无需填写运营商、区域码和小区 ID。", style = MaterialTheme.typography.bodySmall)
                     if (serving) {
+                        val currentMcc = draft.mcc.trim()
+                        val currentMnc = draft.mnc.trim()
+                        if (draft.broadcastPlmn.isNotEmpty()) Text(
+                            "小区广播 ${draft.broadcastPlmn} · 模拟注册网 $currentMcc$currentMnc",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Geoshift.CARRIERS.forEach { (label, mcc, mnc) ->
-                                FilterChip(draft.mcc == mcc && draft.mnc == mnc,
+                                FilterChip(currentMcc == mcc && currentMnc == mnc,
                                     { draft = draft.copy(mcc = mcc, mnc = mnc) }, label = { Text(label) })
                             }
                         }

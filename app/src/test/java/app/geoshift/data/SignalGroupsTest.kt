@@ -23,6 +23,29 @@ class SignalGroupsTest {
         assertThrows(UserError::class.java) { cellGroup(listOf(preset(cell.copy(type = CellType.NR))), 28) }
     }
 
+    @Test fun sharedPresetAsNeighborUsesBroadcastIdentityAndRejectsDuplicateInEitherOrder() {
+        val shared = cell.copy(broadcastPlmn = "46001", timingAdvance = 17)
+        val raw = cell.copy(mnc = "01")
+        val grouped = cellGroup(listOf(preset(cell.copy(cid = 8)), preset(shared)), 36)
+        assertEquals(raw.copy(registered = false), grouped.last())
+        assertEquals(grouped.last(), CellDraft(source = shared).copy(serving = false).build())
+        for (pair in listOf(listOf(shared, raw), listOf(raw, shared))) {
+            assertThrows(UserError::class.java) { cellGroup(pair.map(::preset), 36) }
+        }
+    }
+
+    @Test fun invalidBroadcastCannotEnterPresetOrReplay() {
+        val shared = cell.copy(broadcastPlmn = "46001")
+        assertTrue(Validate.cellOk(shared))
+        for (bad in listOf(shared.copy(registered = false), shared.copy(type = CellType.GSM),
+            shared.copy(broadcastPlmn = "46011"), shared.copy(broadcastPlmn = " "), shared.copy(broadcastPlmn = "bad"),
+            shared.copy(broadcastPlmn = "99901"))) {
+            assertFalse(Validate.cellOk(bad))
+            assertFalse(Validate.cellSimOk(bad))
+            assertEquals(bad.mnc, bad.identityMnc)
+        }
+    }
+
     @Test fun sameSsidDifferentBssidAndStandardsSurvive() {
         val a = ap("02:00:00:00:00:01", 2437, "g", -78)
         val b = ap("02:00:00:00:00:02", 5180, "be", -45)

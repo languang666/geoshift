@@ -7,3 +7,4 @@ local.properties
 *.idsig
 __pycache__/
 *.pyc
+/work/cell-scan-*/

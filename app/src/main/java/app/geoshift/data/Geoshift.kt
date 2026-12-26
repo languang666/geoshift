@@ -1037,8 +1037,7 @@ class Geoshift private constructor(context: Context) {
         val title = "${c.type}$carrierText${if (c.registered) " · 已注册" else " · 邻区"}"
         val subtitle = formatCellMetrics(c.type, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.measuredDbm, includeCarrier = false,
             registered = c.registered, bandwidthKhz = c.bandwidthKhz, timingAdvance = c.timingAdvance, quality = c.quality)
-        val replay = if (c.replayMnc != c.mnc) " · 模拟 ${carrier(c.mcc, c.replayMnc)} (460-${c.replayMnc})" else ""
-        ScanRow(title, subtitle + replay, c)
+        ScanRow(title, listOf(c.subscriptionLabel, subtitle).filter { it.isNotEmpty() }.joinToString("\n"), c)
     }
 
     // ---- Environments -------------------------------------------------------------------------

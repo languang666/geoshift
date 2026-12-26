@@ -128,6 +128,7 @@ import app.geoshift.data.editCollection
 import app.geoshift.data.duplicates
 import app.geoshift.data.environmentNetworkGen
 import app.geoshift.core.carrierName
+import app.geoshift.core.primaryCell
 import app.geoshift.ui.theme.Danger
 import app.geoshift.ui.theme.isDark
 
@@ -1018,7 +1019,7 @@ private data class HistoryFilter(
                 if (generation.isNotEmpty() || carrier.isNotEmpty()) {
                     val cells = buildSimCells(env.cells, android.os.Build.VERSION.SDK_INT)
                     if (generation.isNotEmpty() && environmentNetworkGen(cells).label != generation) return@filter false
-                    val primary = cells.firstOrNull { it.registered }
+                    val primary = cells.primaryCell()
                     if (carrier.isNotEmpty() && primary?.let { carrierName(it.mcc, it.mnc) } != carrier) return@filter false
                 }
                 when (selectedFolder) {

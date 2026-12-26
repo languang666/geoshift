@@ -19,7 +19,9 @@ import app.geoshift.core.CellSpec
 import app.geoshift.core.CellType
 import app.geoshift.core.validBandwidth
 import app.geoshift.core.playbackBandwidth
+import app.geoshift.core.primaryCell
 import app.geoshift.core.radioAt
+import app.geoshift.core.secondaryNr
 import app.geoshift.core.Fix
 import app.geoshift.core.FixBuilder
 import app.geoshift.core.RadioSignal
@@ -106,7 +108,7 @@ object Fakes {
         val out = ArrayList<Any>(c.cells.size)
         var firstError: Throwable? = null
         val primary = primaryCell(c)
-        val secondary = secondaryNr(c)
+        val secondary = c.cells.secondaryNr(primary)
         for (spec in c.cells.sortedBy { it !== primary }) {
             try {
                 val info = cell(spec, c.noiseSeed, nowMs)
@@ -131,16 +133,14 @@ object Fakes {
 
     /** Never substitute a neighbor or an empty LTE identity for a missing serving cell. */
     fun cellIdentityOrEmpty(c: SimConfig): Any? {
-        val serving = primaryCell(c)?.takeIf { it.registered } ?: return null
+        val serving = primaryCell(c) ?: return null
         return Reflect.call(cell(serving), "getCellIdentity")
     }
-
-    internal fun locationCell(c: SimConfig): CellSpec? = primaryCell(c)?.takeIf { it.registered }
 
     /** Binder contracts differ across Android and vendor telephony services. */
     @Suppress("DEPRECATION")
     fun cellLocationResult(c: SimConfig, type: Class<*>): Any? {
-        val serving = locationCell(c)
+        val serving = primaryCell(c)
         if (type != Bundle::class.java && !CellLocation::class.java.isAssignableFrom(type))
             return cellIdentityOrEmpty(c)?.takeIf(type::isInstance)
         // Older telephony services return a Bundle directly and may lack asCellLocation().
@@ -184,16 +184,17 @@ object Fakes {
         val info = Reflect.newInstance(cellClass)
         val identity = Reflect.call(info, "getCellIdentity")!!
         val signal = Reflect.call(info, "getCellSignalStrength")!!
-        if (v.type != CellType.CDMA && v.mcc.isNotEmpty() && v.mnc.isNotEmpty()) {
+        val identityMnc = v.identityMnc
+        if (v.type != CellType.CDMA && v.mcc.isNotEmpty() && identityMnc.isNotEmpty()) {
             if (Reflect.hasField(identity.javaClass, "mMccStr")) {
                 Reflect.set(identity, "mMccStr", v.mcc, "基站")
-                Reflect.set(identity, "mMncStr", v.mnc, "基站")
+                Reflect.set(identity, "mMncStr", identityMnc, "基站")
             } else {
                 Reflect.set(identity, "mMcc", v.mcc.toInt(), "基站")
-                Reflect.set(identity, "mMnc", v.mnc.toInt(), "基站")
+                Reflect.set(identity, "mMnc", identityMnc.toInt(), "基站")
             }
         }
-        carrierName(v.mcc, v.mnc)?.let { name ->
+        carrierName(v.mcc, identityMnc)?.let { name ->
             for (field in listOf("mAlphaLong", "mAlphaShort")) {
                 runCatching { Reflect.field(identity.javaClass, field)?.set(identity, name) }
             }
@@ -315,26 +316,9 @@ object Fakes {
     fun signalLevel(v: CellSpec): Int = RadioSignal.cellLevel(v.type, v.dbm)
 
     /** Primary serving cell used to align ServiceState, SignalStrength, and TelephonyDisplayInfo. */
-    fun primaryCell(c: SimConfig): CellSpec? {
-        val serving = c.cells.firstOrNull { it.registered && it.cid >= 0 }
-            ?: c.cells.firstOrNull { it.registered }
-            ?: return c.cells.firstOrNull { it.cid >= 0 } ?: c.cells.firstOrNull()
-        // Scan order depends on signal strength. Keep the same LTE anchor across every NSA API.
-        if (serving.type != CellType.NR || serving.mcc.isBlank() || serving.mnc.isBlank()) return serving
-        return c.cells.singleOrNull { it.registered && it.type == CellType.LTE &&
-            it.mcc == serving.mcc && it.mnc == serving.mnc && it.cid >= 0 && it.area >= 0 } ?: serving
-    }
+    fun primaryCell(c: SimConfig): CellSpec? = c.cells.primaryCell()
 
-    private fun secondaryNr(c: SimConfig): CellSpec? {
-        val primary = primaryCell(c) ?: return null
-        if (!primary.registered || primary.type != CellType.LTE || primary.mcc.isBlank() || primary.mnc.isBlank()) return null
-        return c.cells.singleOrNull { it.registered && it.type == CellType.NR &&
-            it.mcc == primary.mcc && it.mnc == primary.mnc }
-    }
-
-    private fun hasNsaPair(c: SimConfig) = secondaryNr(c) != null
-
-    /** Android TelephonyManager.NETWORK_TYPE_* matching [primaryCell], or null when [SimConfig.cells] is empty. */
+    /** Android TelephonyManager.NETWORK_TYPE_* matching [primaryCell], or null without a serving cell. */
     fun networkTypeFor(c: SimConfig): Int? = when (primaryCell(c)?.type) {
         CellType.NR -> 20
         CellType.LTE -> 13
@@ -351,13 +335,13 @@ object Fakes {
      */
     fun serviceState(state: Any, c: SimConfig): Any {
         val copy = Reflect.call(state, "createLocationInfoSanitizedCopy", false)!!
-        if (c.cells.isEmpty()) return copy
+        // 只有邻区时仍需移除真实小区身份，但不能用邻区改写注册网和制式。
+        val primary = primaryCell(c) ?: return copy
         val identity = cellIdentityOrEmpty(c)
-        val primary = primaryCell(c)
-        if (primary != null && primary.registered) applyServingRadio(copy, primary)
-        val operator = primary?.takeIf { it.mcc.isNotBlank() && it.mnc.isNotBlank() }
+        applyServingRadio(copy, primary)
+        val operator = primary.takeIf { it.mcc.isNotBlank() && it.mnc.isNotBlank() }
         val targetTech = networkTypeFor(c)
-        val nrState = if (primary?.type == CellType.NR || hasNsaPair(c)) 3 else 0
+        val nrState = if (primary.type == CellType.NR || c.cells.secondaryNr(primary) != null) 3 else 0
         val real = Reflect.get(state, "mNetworkRegistrationInfos", "网络状态") as List<*>
         val safe = Reflect.get(copy, "mNetworkRegistrationInfos", "网络状态") as List<*>
         for (i in 0 until minOf(real.size, safe.size)) {
@@ -365,12 +349,13 @@ object Fakes {
             val nri = safe[i] ?: continue
             val visible = Reflect.get(original, "mCellIdentity", "网络注册") != null
             // A redacted, registered WWAN record still exposes RAT. Preserve identity redaction.
-            val attached = primary?.registered == true && Reflect.callOrNull(original, "getTransportType") == 1 &&
+            val attached = Reflect.callOrNull(original, "getTransportType") == 1 &&
                 (Reflect.callOrNull(original, "isNetworkRegistered") ?: Reflect.callOrNull(original, "isRegistered")) == true
             if (visible || attached) {
                 if (visible) Reflect.set(nri, "mCellIdentity", identity, "网络注册")
                 if (operator != null) runCatching {
-                    Reflect.field(nri.javaClass, "mRegisteredPlmn")?.set(nri, operator.mcc + operator.mnc)
+                    val plmn = Reflect.field(nri.javaClass, "mRplmn") ?: Reflect.field(nri.javaClass, "mRegisteredPlmn")
+                    plmn?.set(nri, operator.mcc + operator.mnc)
                 }
                 runCatching {
                     if (targetTech != null && Reflect.hasField(nri.javaClass, "mAccessNetworkTechnology")) {
@@ -419,7 +404,7 @@ object Fakes {
     fun signalStrength(original: Any, c: SimConfig): Any {
         val primary = primaryCell(c) ?: return original
         val nowMs = SystemClock.elapsedRealtime()
-        val secondary = secondaryNr(c)
+        val secondary = c.cells.secondaryNr(primary)
         return assembleSignal(original.javaClass, primary, secondary) { spec ->
             checkNotNull(Reflect.call(cell(spec, c.noiseSeed, nowMs), "getCellSignalStrength"))
         }
@@ -465,7 +450,7 @@ object Fakes {
                 Reflect.set(clone, "mNetworkType", netType, "网络制式")
             }
             if (Reflect.hasField(clone.javaClass, "mOverrideNetworkType")) {
-                Reflect.set(clone, "mOverrideNetworkType", if (hasNsaPair(c)) 3 else 0, "网络制式")
+                Reflect.set(clone, "mOverrideNetworkType", if (c.cells.secondaryNr(primaryCell(c)) != null) 3 else 0, "网络制式")
             }
         }
         return clone

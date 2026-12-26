@@ -674,8 +674,8 @@ fun formatEnvironmentDetails(e: app.geoshift.data.EnvironmentRecord): String = b
     e.cells.forEach { c ->
         val metrics = app.geoshift.data.formatCellMetrics(c.type, c.mcc, c.mnc, c.area, c.cid, c.pci, c.channel, c.measuredDbm,
             registered = c.registered, bandwidthKhz = c.bandwidthKhz, timingAdvance = c.timingAdvance, quality = c.quality)
-        if (c.replayMnc != c.mnc) appendLine("  小区上报 460-${c.mnc} · 模拟 460-${c.replayMnc}")
         appendLine("· ${c.type} · $metrics${if (c.registered) " · 已注册" else " · 邻区"}")
+        if (c.subscriptionLabel.isNotEmpty()) appendLine("  ${c.subscriptionLabel}")
     }
     appendLine()
     appendLine("Wi-Fi ${e.wifi.size} 个")
