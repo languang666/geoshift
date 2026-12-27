@@ -8,30 +8,40 @@
       name="description"
       content="在 Android 上选点、规划路线、回放位置与环境数据。下载 Geoshift 安装包，查看安装指南与版本说明。"
     />
-    <meta name="theme-color" content="#0b0e18" />
+    <meta name="theme-color" content="#ffffff" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Geoshift" />
-    <meta property="og:title" content="Geoshift · 系统级虚拟定位" />
+    <meta property="og:title" content="Geoshift · Android 虚拟定位与路线模拟" />
     <meta
       property="og:description"
       content="在 Android 上选点、规划路线、回放位置与环境数据。下载 Geoshift 安装包，查看安装指南与版本说明。"
     />
     <meta property="og:url" content="https://languang666.github.io/geoshift/" />
     <meta property="og:image" content="https://languang666.github.io/geoshift/og.png" />
+    <meta property="og:image:alt" content="Geoshift 虚拟定位与路线模拟，蓝色定位标记悬在城市地图上方" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="light" />
     <link rel="icon" type="image/png" href="favicon.png" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <link rel="stylesheet" href="style.css?v=3.14.1" />
+    <link rel="stylesheet" href="style.css?v=20261227.2" />
+    <noscript>
+      <style>
+        @media (max-width: 860px) {
+          header { position: static }
+          header .wrap { height: auto; flex-wrap: wrap; padding-top: 12px }
+          nav { order: 3; display: flex; width: 100%; justify-content: space-between; gap: 0 }
+        }
+      </style>
+    </noscript>
   </head>
   <body id="top">
     <header>
       <div class="wrap">
-        <a href="#top" class="brand"><img src="icon.webp" alt="" />Geoshift</a>
+        <a href="#top" class="brand"><img src="icon.webp" width="31" height="31" alt="" />Geoshift</a>
         <nav id="nav" aria-label="页面导航">
-          <a href="#features">功能介绍</a><a href="#start">安装指南</a><a href="#faq">常见问题</a>
+          <a href="#features">功能亮点</a><a href="#themes">外观主题</a><a href="#start">安装指南</a><a href="#faq">常见问题</a>
         </nav>
         <div class="links">
           <a href="https://github.com/languang666/geoshift" aria-label="GitHub 项目"
@@ -41,7 +51,7 @@
               /></svg
             ><span>GitHub</span></a
           ><a class="get" href="#download-end">下载中心</a>
-          <button id="menu" aria-label="导航菜单" aria-controls="nav" aria-expanded="false">
+          <button id="menu" hidden aria-label="导航菜单" aria-controls="nav" aria-expanded="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path d="M3 6h18M3 12h18M3 18h18" />
             </svg>
@@ -53,12 +63,8 @@
       <div class="hero">
         <div class="wrap">
           <div class="intro">
-            <a class="version js-notes" href="https://github.com/languang666/geoshift/releases/tag/v3.14.1"
-              ><b>稳定版 <span class="js-ver">v3.14.1</span></b> 更新日志 ↗</a
-            >
             <h1>Geoshift</h1>
-            <div class="tagline">Android 虚拟定位与路线模拟</div>
-            <p>在地图上选一个点，或沿路线移动。记录沿途的基站、Wi-Fi 和卫星特征，随时回放。</p>
+            <p class="tagline">Android 虚拟定位与路线模拟</p>
             <div class="cta">
               <a
                 class="btn primary js-cn"
@@ -85,103 +91,77 @@
               >
             </div>
             <div class="meta">
-              Android 8.0+ <span>·</span> arm64-v8a <span>·</span> <span class="js-meta">28.7 MB · 2026-12-27</span>
+              <a aria-label="查看版本更新说明" class="js-notes" href="https://github.com/languang666/geoshift/releases/tag/v3.14.1"><span class="js-ver">v3.14.1</span></a>
+              <span>Android 8.0+</span><span>arm64-v8a</span>
             </div>
           </div>
-          <div class="atlas">
-            <svg viewBox="0 0 840 660" role="img" aria-label="从起点经过两个途经点抵达终点的示意路线">
+        </div>
+        <div class="atlas">
+          <div class="city">
+            <img src="city.webp" width="2172" height="724" fetchpriority="high" alt="立体城市地图，蓝色定位标记悬在河畔广场上方" />
+            <svg viewBox="0 0 2172 724" fill="none" aria-hidden="true">
               <defs>
-                <linearGradient id="track" x1="0" y1="1" x2="1" y2="0">
-                  <stop stop-color="#57ebc8" />
-                  <stop offset=".46" stop-color="#62baff" />
-                  <stop offset="1" stop-color="#9681ff" />
+                <path id="path" d="M288 655 C448 607 650 585 788 558 S983 537 1086 533" />
+                <linearGradient id="track" x1="0" y1="0" x2="1" y2="0">
+                  <stop stop-color="#00b6f7" /><stop offset="1" stop-color="#005efa" />
                 </linearGradient>
-                <linearGradient id="pin" x2=".6" y2="1">
-                  <stop stop-color="#b0a7ff" />
-                  <stop offset="1" stop-color="#5850ff" />
-                </linearGradient>
-                <filter id="blur" x="-60%" y="-70%" width="220%" height="240%">
-                  <feGaussianBlur stdDeviation="10" />
-                </filter>
-                <path
-                  id="path"
-                  d="M223 491L325 457Q337 453 333 441L308 360Q305 349 313 340L386 262Q394 253 407 257L460 273Q472 277 485 273L597 236Q609 232 605 220L584 155"
-                />
               </defs>
-              <g fill="none" stroke-linecap="round">
-                <use href="#path" stroke="#697aff" stroke-width="23" filter="url(#blur)" opacity=".7" />
-                <use href="#path" stroke="#101930" stroke-width="13" />
+              <g stroke-linecap="round">
+                <use href="#path" stroke="white" stroke-width="14" />
                 <use href="#path" stroke="url(#track)" stroke-width="8" />
               </g>
-              <g fill="#50edc3">
-                <circle cx="223" cy="491" r="44" opacity=".12" />
-                <circle cx="223" cy="491" r="26" opacity=".2" />
-                <circle cx="223" cy="491" r="12" stroke="white" stroke-width="5" />
-              </g>
-              <g stroke="white" stroke-width="4" fill="#6995ff">
-                <circle cx="319" cy="334" r="8" />
-                <circle cx="517" cy="262" r="8" />
-              </g>
-              <g transform="translate(584 155)">
-                <ellipse rx="65" ry="25" fill="#887bff" opacity=".35" filter="url(#blur)" />
-                <ellipse rx="48" ry="17" stroke="#aaa3ff" stroke-width="2" fill="#9388ff" fill-opacity=".26" />
-                <ellipse rx="23" ry="8" fill="#b0adff" />
-                <path
-                  d="M0 -3C-6 -3 -46 -45 -46 -70A46 46 0 1 1 46 -70C46 -45 6 -3 0 -3"
-                  fill="url(#pin)"
-                  stroke="#b6adff"
-                  stroke-width="2"
-                />
-                <circle cy="-70" r="17" fill="white" />
-              </g>
-              <g transform="translate(408 365)">
-                <rect width="229" height="82" rx="17" fill="#101629" stroke="#555f82" />
-                <circle cx="32" cy="30" r="7" stroke="#64ebca" fill="none" stroke-width="3" />
-                <text id="route-label" x="52" y="36" font-size="18" font-weight="600" fill="white">模拟位置</text>
-                <text id="coords" x="23" y="62" fill="#b7c3e3" font-family="monospace" font-size="16">
-                  31.2304°N 121.4737°E
-                </text>
-              </g>
-              <g id="traveler" visibility="hidden">
-                <circle r="20" fill="#8b91ff" opacity=".5" />
-                <circle r="10" stroke="white" stroke-width="4" fill="#6564fa" />
+              <g id="traveler" transform="translate(288 655)">
+                <circle r="30" fill="#007aff" opacity=".17" />
+                <circle r="16" stroke="white" stroke-width="5" fill="#007aff" />
               </g>
             </svg>
+          </div>
+          <div class="demo">
+            <output id="coords" aria-live="off" hidden></output>
             <button type="button" class="play" hidden>
-              <svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M2 1L13 7 2 13Z" /></svg
-              ><span>播放路线</span>
+              <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M3 2.6Q3 .8 4.7 1.8L14 7.1Q15.6 8 14 8.9L4.7 14.2Q3 15.2 3 13.4Z"/>
+              </svg><span>播放路线</span>
             </button>
           </div>
         </div>
       </div>
       <div class="release-news">
         <div class="wrap">
-          <strong>稳定版 3.14.1</strong><span>收藏分列表记住搜索和排序，路线底图加载超时可重试，改进 WLAN 状态显示。</span
+          <strong>稳定版 3.14.1</strong><span>收藏列表分别记住搜索和排序，路线底图加载超时可重试，改进 WLAN 状态显示。</span
           ><a href="https://github.com/languang666/geoshift/releases/tag/v3.14.1">查看更新 ↗</a>
         </div>
       </div>
       <section id="features">
         <div class="wrap">
-          <div class="kicker">01 / FEATURES</div>
-          <h2>选点、走路线、回放环境</h2>
+          <div class="feature-title">
+            <div>
+              <h2>从一个点，到一段路线。</h2>
+              <p class="sub">选好位置，规划路线，随时回放沿途的无线环境。</p>
+            </div>
+            <div class="arrows" hidden>
+              <button type="button" aria-label="上一项功能" disabled><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+              <button type="button" aria-label="下一项功能"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+            </div>
+          </div>
           <div class="grid">
             <article class="card">
               <h3>搜索与选点</h3>
-              <p>输入地名或经纬度，也可以直接点选地图。选点后可查看距离、规划路线或收藏。</p>
+              <p>输入地名或经纬度，也可以直接点选地图。查看距离，收藏常用地点。</p>
               <a class="zoom" href="shots/pick.webp" aria-label="查看完整截图，地图选点和收藏菜单"
                 ><img src="shots/pick.webp" alt="地图选点和收藏菜单" loading="lazy"
               /></a>
             </article>
             <article class="card">
               <h3>规划路线</h3>
-              <p>按顺序添加途经点，长按节点可拖动排序。点「开始」保存并播放，之后可以从收藏再次出发。</p>
+              <p>添加途经点，拖动调整顺序。保存后，随时从收藏再次出发。</p>
               <a class="zoom" href="shots/map.webp" aria-label="查看完整截图，地图上的当前位置和模拟状态"
                 ><img src="shots/map.webp" alt="地图上的当前位置和模拟状态" loading="lazy"
               /></a>
             </article>
             <article class="card">
               <h3>记录与回放</h3>
-              <p>在控制台记录环境，到收藏查看采集原值。载入记录后，打开「控制台 → 基站」查看动态读数。</p>
+              <p>记录基站、Wi-Fi 和卫星特征。载入记录后，在控制台查看动态读数。</p>
               <a class="zoom" href="shots/3.12-aurora.png" aria-label="查看完整截图，模拟控制台与环境开关"
                 ><img src="shots/3.12-aurora.png" alt="模拟控制台与环境开关" loading="lazy"
               /></a>
@@ -190,41 +170,25 @@
         </div>
       </section>
       <section id="themes">
-        <div class="wrap">
-          <h2>四套主题，随时切换</h2>
-          <p class="sub">在「设置 → 地图与外观」选择主题。每套都支持浅色、深色和跟随系统。开启低性能模式后保留主题色，隐藏渐变和装饰图案。</p>
-          <div class="theme-gallery">
-            <div>
-              <h3>流光</h3>
-              <a class="zoom" href="shots/3.12-aurora.png">
-                <img src="shots/3.12-aurora.png" alt="流光主题的浅色控制台" loading="lazy" width="412" height="884" />
-              </a>
-            </div>
-            <div>
-              <h3>森屿</h3>
-              <a class="zoom" href="shots/3.12-forest.png">
-                <img src="shots/3.12-forest.png" alt="森屿主题的浅色控制台" loading="lazy" width="412" height="884" />
-              </a>
-            </div>
-            <div>
-              <h3>暮霞</h3>
-              <a class="zoom" href="shots/3.12-sunset.png">
-                <img src="shots/3.12-sunset.png" alt="暮霞主题的浅色控制台" loading="lazy" width="412" height="884" />
-              </a>
-            </div>
-            <div>
-              <h3>星夜</h3>
-              <a class="zoom" href="shots/3.12-orbit.png">
-                <img src="shots/3.12-orbit.png" alt="星夜主题的深色控制台" loading="lazy" width="412" height="884" />
-              </a>
+        <div class="wrap showcase" data-theme="aurora">
+          <div class="theme-copy">
+            <h2>四种配色，<br />选你喜欢的。</h2>
+            <p class="sub">在「设置 → 地图与外观」中切换主题。每套都支持浅色、深色和跟随系统。低性能模式会保留主题色，隐藏渐变和装饰图案。</p>
+            <div class="swatches" role="group" aria-label="预览主题">
+              <a href="shots/3.12-aurora.png" data-theme="aurora" aria-label="预览流光主题"><i></i>流光</a>
+              <a href="shots/3.12-forest.png" data-theme="forest" aria-label="预览森屿主题"><i></i>森屿</a>
+              <a href="shots/3.12-sunset.png" data-theme="sunset" aria-label="预览暮霞主题"><i></i>暮霞</a>
+              <a href="shots/3.12-orbit.png" data-theme="orbit" aria-label="预览星夜主题"><i></i>星夜</a>
             </div>
           </div>
+          <a class="zoom device" href="shots/3.12-aurora.png">
+            <img src="shots/3.12-aurora.png" alt="流光主题的控制台" loading="lazy" width="412" height="884" />
+          </a>
         </div>
       </section>
       <section id="start">
         <div class="wrap split">
           <div>
-            <div class="kicker">02 / SETUP</div>
             <h2>第一次使用</h2>
             <p class="sub">先安装主程序，再从下面两种模式中选一种。只测试位置和路线，选标准模式即可。</p>
             <div class="panel" id="scope">
@@ -270,7 +234,6 @@
       </section>
       <section id="download-end">
         <div class="wrap">
-          <div class="kicker">03 / DOWNLOADS</div>
           <h2>下载中心</h2>
           <p class="sub">从 3.14.0 升级可直接覆盖安装主程序。按需更新 Motion 1.1.4 和 GeoProbe 1.3。使用 Xposed 模式请重启手机。</p>
           <div class="tools">
@@ -286,12 +249,6 @@
               <a href="https://github.com/languang666/geoshift/releases">所有版本 ↗</a></span
             >
           </div>
-          <details>
-            <summary>如何为不同应用设位置，或自动查询附近环境？</summary>
-            <p>在 Xposed 模式的「设置 → 模拟范围」中勾选应用，点「设位置」分别绑定收藏点。未绑定地点的已选应用仍跟随主位置。</p>
-            <p>在控制台使用自己的 OpenCelliD 或 WiGLE 凭据查询主位置附近的基站或热点。查询区域会发送给所选服务，预览后可手动应用。基站和 Wi-Fi 仍由所选应用共用。</p>
-            <p>也可分别打开「开始模拟时自动查询并应用」。从停止状态启动单点或路线时查询一次，可能消耗配额。任一来源失败或没有可用记录时取消启动。关闭开关或应用进程结束会清除自动查询凭据。使用 Xposed 模式请在升级后重启。</p>
-          </details>
           <div class="files">
             <div class="file">
               <div class="line">
@@ -399,8 +356,11 @@
       <section id="faq">
         <div class="wrap split">
           <div>
-            <div class="kicker">04 / FAQ</div>
             <h2>常见问题</h2>
+            <label class="search" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6" /></svg>
+              <input aria-label="搜索常见问题" placeholder="搜索问题或关键词" type="search" />
+            </label>
             <p class="sub">
               <a href="https://github.com/languang666/geoshift#readme">使用文档 ↗</a>　<a
                 href="https://github.com/languang666/geoshift/issues"
@@ -409,6 +369,7 @@
             </p>
           </div>
           <div>
+            <p class="no-results" role="status" hidden>没有找到相关问题，请尝试其他关键词。</p>
             <details>
               <summary>新手教程会改变我的定位吗？</summary>
               <p>首次进入空闲地图时，点「开始练习」，跟着高亮按钮完成选点、开始、确认和停止。练习使用示例地点，不会改变定位，也不会中断正在运行的任务。</p>
@@ -561,6 +522,12 @@
               </p>
             </details>
             <details>
+              <summary>如何为不同应用设位置，或自动查询附近环境？</summary>
+              <p>在 Xposed 模式的「设置 → 模拟范围」中勾选应用，点「设位置」分别绑定收藏点。未绑定地点的已选应用仍跟随主位置。</p>
+              <p>在控制台使用自己的 OpenCelliD 或 WiGLE 凭据查询主位置附近的基站或热点。查询区域会发送给所选服务，预览后可手动应用。基站和 Wi-Fi 仍由所选应用共用。</p>
+              <p>也可分别打开「开始模拟时自动查询并应用」。从停止状态启动单点或路线时查询一次，可能消耗配额。任一来源失败或没有可用记录时取消启动。关闭开关或应用进程结束会清除自动查询凭据。使用 Xposed 模式请在升级后重启。</p>
+            </details>
+            <details>
               <summary>支持 32 位手机吗？</summary>
               <p>
                 当前版本只打包 64 位 ARM（arm64-v8a）。32 位设备可在<a
@@ -603,6 +570,7 @@
           };
         }
         const menu = document.getElementById("menu");
+        menu.hidden = false;
         function toggleNav(open) {
           menu.setAttribute("aria-expanded", String(open));
           document.getElementById("nav").classList.toggle("open", open);
@@ -617,42 +585,101 @@
             menu.focus();
           }
         });
+        // The illustration and route share one coordinate system, including the mobile crop.
         const play = document.querySelector(".play");
-        const route = document.querySelector("#path"),
-          marker = document.querySelector("#traveler");
+        const route = document.querySelector("#path");
+        const marker = document.querySelector("#traveler");
+        const coords = document.querySelector("#coords");
+        const city = document.querySelector(".city");
         const length = route.getTotalLength();
-        const label = document.getElementById("route-label"),
-          coords = document.getElementById("coords");
-        const original = coords.textContent;
+        const reduced = matchMedia("(prefers-reduced-motion: reduce)");
         let frame, start;
         play.hidden = false;
+        function markerAt(t) {
+          const visible = Math.min(1, city.parentElement.clientWidth / city.clientWidth);
+          const from = Math.max(0, 1 - visible * 1.13);
+          const p = route.getPointAtLength(length * (from + t * (1 - from)));
+          marker.setAttribute("transform", "translate(" + p.x + " " + p.y + ")");
+          coords.textContent = (31.2304 + (655 - p.y) / 50000).toFixed(4) + "°N  " +
+            (121.4737 + (p.x - 288) / 43000).toFixed(4) + "°E";
+        }
         function reset() {
           cancelAnimationFrame(frame);
           frame = null;
-          label.textContent = "模拟位置";
-          coords.textContent = original;
-          marker.setAttribute("visibility", "hidden");
+          markerAt(0);
+          coords.hidden = true;
+          play.classList.remove("playing");
           play.querySelector("span").textContent = "播放路线";
         }
         function step(now) {
           const t = Math.min(1, (now - start) / 4400);
-          const p = route.getPointAtLength(t * length);
-          coords.textContent =
-            (31.2304 + (491 - p.y) / 50000).toFixed(4) +
-            "°N  " +
-            (121.4737 + (p.x - 223) / 43000).toFixed(4) +
-            "°E";
-          marker.setAttribute("transform", "translate(" + p.x + " " + p.y + ")");
-          marker.setAttribute("visibility", "visible");
+          markerAt(reduced.matches ? Math.floor(t * 4) / 4 : t);
           if (t < 1) frame = requestAnimationFrame(step);
           else reset();
         }
         play.onclick = function () {
           if (frame) return reset();
-          label.textContent = "路线演示";
+          coords.hidden = false;
           start = performance.now();
+          play.classList.add("playing");
           play.querySelector("span").textContent = "停止播放";
           frame = requestAnimationFrame(step);
+        };
+        reset();
+        window.addEventListener("resize", () => { if (!frame) markerAt(0); });
+
+        const showcase = document.querySelector(".showcase");
+        const device = showcase.querySelector(".device");
+        const swatches = showcase.querySelectorAll(".swatches a");
+        swatches.forEach((swatch) => {
+          swatch.setAttribute("role", "button");
+          swatch.setAttribute("aria-pressed", String(swatch.dataset.theme === showcase.dataset.theme));
+          swatch.onkeydown = (e) => {
+            if (e.key === " ") { e.preventDefault(); swatch.click(); }
+          };
+          swatch.onclick = (e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+            e.preventDefault();
+            showcase.dataset.theme = swatch.dataset.theme;
+            device.href = swatch.href;
+            const img = device.querySelector("img");
+            img.src = swatch.href;
+            img.alt = swatch.textContent + "主题的控制台";
+            swatches.forEach((s) => s.setAttribute("aria-pressed", String(s === swatch)));
+          };
+        });
+
+        const strip = document.querySelector(".grid");
+        const arrows = document.querySelector(".arrows");
+        const [prev, next] = arrows.querySelectorAll("button");
+        function syncArrows() {
+          arrows.hidden = strip.scrollWidth <= strip.clientWidth + 1;
+          prev.disabled = strip.scrollLeft < 1;
+          next.disabled = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 1;
+        }
+        function slide(dir) {
+          const cards = strip.children;
+          strip.scrollBy({ left: dir * (cards[1].offsetLeft - cards[0].offsetLeft),
+            behavior: reduced.matches ? "instant" : "smooth" });
+        }
+        prev.onclick = () => slide(-1);
+        next.onclick = () => slide(1);
+        strip.addEventListener("scroll", syncArrows, { passive: true });
+        window.addEventListener("resize", syncArrows);
+        syncArrows();
+
+        const search = document.querySelector(".search");
+        const questions = document.querySelectorAll("#faq details");
+        search.hidden = false;
+        search.querySelector("input").oninput = (e) => {
+          const normalize = (text) => text.toLowerCase().replace(/[-\s]/g, "");
+          const query = normalize(e.target.value);
+          let found = false;
+          questions.forEach((q) => {
+            q.hidden = !normalize(q.textContent).includes(query);
+            if (!q.hidden) found = true;
+          });
+          document.querySelector(".no-results").hidden = found;
         };
         var REPO = "languang666/geoshift";
         var state = {
