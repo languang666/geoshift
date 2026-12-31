@@ -389,6 +389,11 @@
               <summary>怎样给路线分段调速并设置停留？</summary>
               <p>在「控制台 → 路线」选好路线，停止播放后点「分段速度与停留」。输入 <code>30,5,20；80,12,0</code>，前 30% 以 5 km/h 行进并停约 20 秒，到 80% 前以 12 km/h 行进，最后一段恢复默认速度。清空输入可取消分段。</p>
             </details>
+            <details id="edit-coordinates">
+              <summary>怎样直接修改经纬度并跳到指定位置？</summary>
+              <p>在 3.15.0 的地图搜索框输入 <code>31.2304, 121.4737</code>，点搜索结果即可跳转。纬度在前，经度在后，默认使用 WGS-84。</p>
+              <p><strong>开发版（尚未发布）</strong>　点地图底部卡片的坐标文字，修改 WGS-84 经纬度后点「前往」。地图会预览新位置，当前模拟和收藏记录保持不变。点旁边的复制图标仍可复制坐标。</p>
+            </details>
             <details>
               <summary>怎样转换和复制坐标？</summary>
               <p>长按地图，点 WGS-84、GCJ-02 或 BD-09 坐标复制。可连同坐标系名称粘贴到搜索框，纬度在前，经度在后。省略坐标系时按 WGS-84 解析。</p>
@@ -456,6 +461,11 @@
             <details>
               <summary>如何只扫描附近 Wi-Fi，或切换模拟连接的热点？</summary>
               <p>载入环境后，打开「控制台 → Wi-Fi」，保持「Wi-Fi 模拟」开启。关闭「模拟连接热点」后，应用仍可扫描到附近热点。重新开启后，在列表中点「设为连接热点」即可切换。同名热点可通过 BSSID 区分。手机的实际网络连接不变。</p>
+            </details>
+            <details id="wifi-default">
+              <summary>能让每次载入环境时默认只扫描 Wi-Fi 吗？</summary>
+              <p>在 3.15.0 中，每次载入环境后都需要到「控制台 → Wi-Fi」关闭「模拟连接热点」，并保持「Wi-Fi 模拟」开启。</p>
+              <p><strong>开发版（尚未发布）</strong>　在「控制台 → Wi-Fi」关闭「载入环境时默认模拟连接热点」。应用会记住选择，下次载入或借用环境时只模拟扫描列表。当前模拟不受影响。</p>
             </details>
             <details>
               <summary>如何组合多个 Wi-Fi 热点？</summary>
@@ -678,6 +688,19 @@
 
         const search = document.querySelector(".search");
         const questions = document.querySelectorAll("#faq details");
+        function openLinkedQuestion() {
+          const question = document.getElementById(location.hash.slice(1));
+          if (!question?.matches("#faq details")) return;
+          if (question.hidden) {
+            const input = search.querySelector("input");
+            input.value = "";
+            input.dispatchEvent(new Event("input"));
+          }
+          question.open = true;
+          question.scrollIntoView({ block: "center" });
+        }
+        window.addEventListener("hashchange", openLinkedQuestion);
+        window.addEventListener("load", openLinkedQuestion);
         search.hidden = false;
         search.querySelector("input").oninput = (e) => {
           const normalize = (text) => text.toLowerCase().replace(/[-\s]/g, "");
